@@ -2,7 +2,7 @@ import { useConnect, useConnection, useConnectors, useDisconnect, useSwitchChain
 import { Button } from '../components/ui/Button'
 import { shortAddress } from '../lib/format'
 import type { Role } from '../lib/api/types'
-import { isUserRejection } from '../lib/blockchain/walletErrors'
+import { walletErrorMessage } from '../lib/blockchain/walletErrors'
 import { config } from '../lib/config'
 import { useSession } from './session'
 
@@ -14,7 +14,7 @@ const ROLE_NAMES: Record<Role, string> = {
 }
 
 function Message({ children, tone = 'danger' }: { children: string; tone?: 'danger' | 'muted' }) {
-  return <p className={`text-xs ${tone === 'danger' ? 'text-rose-700' : 'text-stone-500'}`}>{children}</p>
+  return <p className={`text-xs ${tone === 'danger' ? 'text-bad' : 'text-muted'}`}>{children}</p>
 }
 
 // Połączenie portfela to nie logowanie. Do API uwierzytelnia dopiero podpis SIWE.
@@ -34,8 +34,7 @@ export function WalletPanel() {
         <Button variant="secondary" onClick={() => injected && connect.mutate({ connector: injected })} disabled={!injected || connect.isPending}>
           {connect.isPending ? 'Łączenie…' : 'Połącz portfel'}
         </Button>
-        {!injected && <Message>Brak portfela w przeglądarce (np. MetaMask).</Message>}
-        {connect.error && <Message>{isUserRejection(connect.error) ? 'Odrzucono połączenie w portfelu.' : connect.error.message}</Message>}
+        {connect.error && <Message>{walletErrorMessage(connect.error)}</Message>}
       </div>
     )
   }
@@ -47,7 +46,7 @@ export function WalletPanel() {
   return (
     <div className="flex flex-col items-start gap-1 sm:items-end">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-xs text-stone-600" title={address}>
+        <span className="font-mono text-sm text-muted" title={address}>
           {shortAddress(address)}
         </span>
         {wrongChain ? (
@@ -68,7 +67,7 @@ export function WalletPanel() {
         </Button>
       </div>
       {wrongChain && <Message>{`Portfel jest na sieci ${chainId}, aplikacja działa na ${config.chainId}.`}</Message>}
-      {signedIn && <Message tone="muted">{roles ? `Zalogowany · ${roles}` : 'Zalogowany · bez ról'}</Message>}
+      {signedIn && <Message tone="muted">{roles ? `Zalogowany jako ${roles}` : 'Zalogowany, bez ról'}</Message>}
       {state.status === 'error' && <Message>{state.message}</Message>}
     </div>
   )

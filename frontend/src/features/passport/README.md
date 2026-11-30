@@ -3,6 +3,7 @@
 **Język:** TypeScript/TSX.
 
 Plan: `PassportPage.tsx`, `ReportDetails.tsx`, `reportIntegrity.ts`.
+Jest już `PassportPage.tsx` z historią etapów (`BatchHistory` z `features/batches`); reszta w tygodniu 7.
 Użytkownik wchodzi bez portfela przez numer partii (`B-RRRR-NNNN`) lub QR.
 Pokaż podsumowanie, potwierdzoną historię (także etapy odrzucone: `StageRejected`), link IPFS (CIDv0/CIDv1) i explorer danej sieci.
 

@@ -11,7 +11,7 @@ export function CommandLookup({ source, commandId }: { source: DataSource; comma
   if (query.isPending) {
     return (
       <Card>
-        <p className="text-sm text-slate-600" role="status">
+        <p className="text-sm text-muted" role="status">
           Wczytuję status polecenia…
         </p>
       </Card>

@@ -37,7 +37,7 @@ export function BatchNumberForm({ submitLabel, onBatch }: { submitLabel: string;
         </label>
         <Button type="submit">{submitLabel}</Button>
       </form>
-      <p id={`${id}-hint`} className={`text-xs ${invalid ? 'text-rose-700' : 'text-stone-500'}`}>
+      <p id={`${id}-hint`} className={`text-xs ${invalid ? 'text-bad' : 'text-muted'}`}>
         {invalid ? 'Numer partii ma format B-RRRR-NNNN.' : 'Format B-RRRR-NNNN, np. B-2026-0001.'}
       </p>
       <ScanButton

@@ -2,7 +2,7 @@
 
 **Język:** TypeScript/TSX.
 
-Plan: `BatchTimeline.tsx`, `StageTimelineItem.tsx`, testy obok.
+Pliki: `BatchTimeline.tsx`, `StageTimelineItem.tsx`; testy są przy `features/batches/BatchHistory`.
 Przyjmij typowaną historię i osobny status oczekującego polecenia.
 Pokazuj etap, stację, czas, rezultat, CID, reportHash i odnośnik do transakcji
 w zakresie przewidzianym dla publicznego użytkownika.

@@ -1,7 +1,9 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
+import { BUTTON_BASE, BUTTON_VARIANTS } from '../../components/ui/buttonStyles'
 import { Card } from '../../components/ui/Card'
 import { useSession } from '../../app/session'
 import { createBatch } from '../../lib/api/batchesApi'
@@ -20,21 +22,21 @@ export function CreateBatchPanel({ source }: { source: DataSource }) {
   if (source === 'demo') {
     return (
       <Card title="Nowa partia">
-        <p className="text-sm text-slate-600">Tworzenie partii działa tylko na prawdziwym API. Wyłącz dane demo.</p>
+        <p className="text-sm text-muted">Tworzenie partii działa tylko na prawdziwym API. Wyłącz dane demo.</p>
       </Card>
     )
   }
   if (state.status !== 'signed-in') {
     return (
       <Card title="Nowa partia">
-        <p className="text-sm text-slate-600">Zaloguj się portfelem, żeby utworzyć partię.</p>
+        <p className="text-sm text-muted">Zaloguj się portfelem, żeby utworzyć partię.</p>
       </Card>
     )
   }
   if (!state.context.roles.includes('OPERATOR_ROLE')) {
     return (
       <Card title="Nowa partia">
-        <p className="text-sm text-slate-600">To konto nie ma roli operatora (OPERATOR_ROLE), więc nie może tworzyć partii.</p>
+        <p className="text-sm text-muted">To konto nie ma roli operatora, więc nie może tworzyć partii.</p>
       </Card>
     )
   }
@@ -71,7 +73,7 @@ function CreateBatchFlow({ address }: { address: string }) {
   if (!intent) {
     return (
       <Card title="Nowa partia">
-        <p className="mb-3 text-sm text-slate-600">Numer partii nada backend. Partia powstanie na blockchainie dopiero po potwierdzeniu transakcji.</p>
+        <p className="mb-3 text-sm text-muted">Numer nadaje system. Partia istnieje dopiero po potwierdzeniu transakcji na blockchainie.</p>
         <Button onClick={start}>Utwórz partię</Button>
       </Card>
     )
@@ -83,7 +85,7 @@ function CreateBatchFlow({ address }: { address: string }) {
     return (
       <Card title="Nowa partia">
         {mutation.isPending && (
-          <p className="text-sm text-slate-600" role="status">
+          <p className="text-sm text-muted" role="status">
             Wysyłam polecenie utworzenia partii…
           </p>
         )}
@@ -108,27 +110,55 @@ function CreateBatchFlow({ address }: { address: string }) {
   return <CreatedBatch intent={intent} onNew={reset} />
 }
 
+// Po tylu sekundach bez wyniku podpowiadamy, gdzie szukać problemu. Polling trwa dalej.
+export const SLOW_COMMAND_MS = 60_000
+
 function CreatedBatch({ intent, onNew }: { intent: CreateBatchIntent; onNew: () => void }) {
   const command = useCommandStatus('api', intent.commandId ?? null)
   const status = command.data?.status
   const batchNumber = command.data?.batchNumber ?? intent.batchNumber ?? null
+  const waiting = command.data !== undefined && status !== 'CONFIRMED' && status !== 'FAILED'
+  const slow = waiting && command.dataUpdatedAt - intent.createdAt > SLOW_COMMAND_MS
 
   return (
     <div className="grid gap-4">
       {command.isPending && (
         <Card title="Nowa partia">
-          <p className="text-sm text-slate-600" role="status">
+          <p className="text-sm text-muted" role="status">
             Wczytuję status polecenia…
           </p>
         </Card>
       )}
       {command.isError && <QueryError error={command.error} what="polecenie utworzenia partii" />}
       {command.data && <CommandStatusCard command={command.data} source="api" />}
-      {status === 'CONFIRMED' && batchNumber && <BatchLookup source="api" batchNumber={batchNumber} />}
+      {slow && (
+        <Alert tone="warning" title="Polecenie czeka dłużej niż minutę">
+          Sprawdź, czy backend ma włączony worker i indexer oraz czy Anvil działa. Status dalej odświeża się sam.
+        </Alert>
+      )}
+      {status === 'FAILED' && (
+        <Alert tone="danger" title="Partia nie powstała">
+          Ponowienie tego samego polecenia da ten sam wynik. Kolejna próba to nowe polecenie i nowy numer partii.
+        </Alert>
+      )}
+      {status === 'CONFIRMED' && batchNumber && (
+        <>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              to={`/passport/${batchNumber}`}
+              className={`${BUTTON_BASE} ${BUTTON_VARIANTS.primary}`}
+            >
+              Otwórz publiczny paszport {batchNumber}
+            </Link>
+            <span className="text-sm text-muted">Paszport działa bez portfela, ten sam adres jest w kodzie QR.</span>
+          </div>
+          <BatchLookup source="api" batchNumber={batchNumber} />
+        </>
+      )}
       {(status === 'CONFIRMED' || status === 'FAILED' || command.isError) && (
         <div>
           <Button variant="secondary" onClick={onNew}>
-            Utwórz kolejną partię
+            {status === 'FAILED' ? 'Utwórz nową partię' : 'Utwórz kolejną partię'}
           </Button>
         </div>
       )}
