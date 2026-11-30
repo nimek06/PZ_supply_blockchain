@@ -175,3 +175,61 @@ def test_override_batch_number_recomputes_batch_id() -> None:
 def test_override_batch_number_rejects_bad_value() -> None:
     with pytest.raises(ScenarioError):
         override_batch_number(happy_path(), "2026-0010")
+
+
+def test_default_directory_contains_single_stage_scenarios() -> None:
+    directory = default_scenarios_directory()
+    assert (directory / "ebike-stage-0.yaml").is_file()
+    assert (directory / "ebike-stage-1.yaml").is_file()
+
+
+def test_shipped_stage_scenarios_have_expected_start_stage() -> None:
+    directory = default_scenarios_directory()
+    stage0 = load_scenario(directory / "ebike-stage-0.yaml")
+    stage1 = load_scenario(directory / "ebike-stage-1.yaml")
+    assert stage0.startStage == 0
+    assert [step.stageId for step in stage0.steps] == [0]
+    assert stage0.steps[0].expect.nextStage == 1
+    assert stage1.startStage == 1
+    assert [step.stageId for step in stage1.steps] == [1]
+    assert stage1.steps[0].expect.nextStage == 2
+
+
+def test_start_stage_defaults_to_zero(tmp_path: Path) -> None:
+    scenario = load_scenario(write_scenario(tmp_path, base_scenario()))
+    assert scenario.startStage == 0
+
+
+def test_single_stage_one_scenario_loads(tmp_path: Path) -> None:
+    data = base_scenario()
+    data["startStage"] = 1
+    data["steps"] = [{"stageId": 1, "expect": {"httpStatus": 202, "nextStage": 2}}]
+    scenario = load_scenario(write_scenario(tmp_path, data))
+    assert scenario.startStage == 1
+    assert [step.stageId for step in scenario.steps] == [1]
+
+
+def test_start_stage_one_rejects_step_zero(tmp_path: Path) -> None:
+    """`startStage: 1` nie może zaczynać od etapu 0 (to nie jest pełny przebieg)."""
+    data = base_scenario()  # krok stageId 0
+    data["startStage"] = 1
+    with pytest.raises(ScenarioError):
+        load_scenario(write_scenario(tmp_path, data))
+
+
+def test_start_stage_rejects_gap_in_positive_steps(tmp_path: Path) -> None:
+    data = base_scenario()
+    data["startStage"] = 1
+    data["steps"] = [
+        {"stageId": 1, "expect": {"httpStatus": 202}},
+        {"stageId": 3, "expect": {"httpStatus": 202}},
+    ]
+    with pytest.raises(ScenarioError):
+        load_scenario(write_scenario(tmp_path, data))
+
+
+def test_start_stage_out_of_range_is_rejected(tmp_path: Path) -> None:
+    data = base_scenario()
+    data["startStage"] = 5
+    with pytest.raises(ScenarioError):
+        load_scenario(write_scenario(tmp_path, data))

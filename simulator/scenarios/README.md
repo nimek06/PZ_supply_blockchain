@@ -41,6 +41,32 @@ wymaga tokenu), `nextStage` (potwierdzenie etapu w projekcji) i `errorCode`
 (oczekiwany kod odrzucenia dla kroku negatywnego). Krok ze `httpStatus != 202` jest
 krokiem negatywnym: nie czeka na potwierdzenie i nie przesuwa partii.
 
+## Samodzielne kroki etapów (tydzień 5)
+
+- `ebike-stage-0.yaml`, `ebike-stage-1.yaml` — **jeden etap na uruchomienie** dla partii
+  utworzonej wcześniej (np. numer z GUI). Nie tworzą partii; numer podaje `--batch-number`.
+  Po przyjęciu zgłoszenia runner czeka na potwierdzenie (`nextStage=1` dla etapu 0,
+  `nextStage=2` dla etapu 1). Wymagają włączonego workera/relayera i indexera.
+- Pole `startStage` (0..3, domyślnie `0`) mówi, od którego etapu zaczynają się kroki dodatnie.
+  `0` opisuje pełny przebieg od nowej partii (dotychczasowa walidacja, kolejne od 0).
+  Wartość `> 0` opisuje pojedynczy, samodzielny krok: np. `startStage: 1` + krok `stageId: 1`
+  to zgłoszenie etapu 1 partii z potwierdzonym etapem 0. Dla `startStage > 0` runner
+  **przed** zgłoszeniem sprawdza publiczną projekcję i wymaga `nextStage == stageId`
+  (inaczej kończy `RunnerError` z komunikatem „stan partii nie pozwala na etap…” - bez
+  wysyłania zgłoszenia, które backend i tak odrzuci).
+
+Prosta komenda do pokazu (numer partii z GUI):
+
+```bash
+STATION_KEY=... CERTIFICATE=... VERIFYING_CONTRACT=0x... \
+  simulator/scripts/run-stage.sh --stage 0 --batch-number B-2026-0100
+STATION_KEY=... CERTIFICATE=... VERIFYING_CONTRACT=0x... \
+  simulator/scripts/run-stage.sh --stage 1 --batch-number B-2026-0100
+```
+
+`--dry-run` sprawdza konfigurację i plan bez sieci. `--dry-run` i tryb accept-only nie są
+dowodem E2E - dowodem jest `nextStage` z publicznej projekcji po potwierdzonym etapie.
+
 ## Wynik W4-11 (2026-11-24)
 
 Sprawdzone na realnym stosie (Anvil 31337, Kubo, PostgreSQL) przez `run-vertical.sh`

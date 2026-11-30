@@ -116,11 +116,30 @@ Pion wykonuje `simulator/scripts/run-vertical.sh`: operator tworzy partię przez
 projekcji. Wyniki, dowody i lista braków:
 [week4-summary](../planning/weekly/week4/week4-summary.md) oraz `simulator/scenarios/README.md`.
 
-**Stan 2026-11-24:** sender relayera (`Eip1559TransactionSigner`) podpisuje transakcję
-typu `0x04` (EIP-7702) zamiast `0x02` (EIP-1559), więc worker kończy polecenia
-`FAILED SEND_REJECTED` i automatyczny pion nie dochodzi do `nextStage=1`. Harness nie
-nadaje też `OPERATOR_ROLE` (robi to tylko Compose `deploy`). Szczegóły i poprawka:
-[week4-summary](../planning/weekly/week4/week4-summary.md).
+**Aktualizacja (tydzień 5):** poprzednie blokady są rozwiązane w `main`.
+`Eip1559TransactionSigner` podpisuje transakcję typu `0x02` (PR #17, W5-04), a lokalny
+deploy nadaje `OPERATOR_ROLE` i harness domyślnie włącza worker/relayer oraz indexer
+(PR #18, W5-01..W5-03). Zachowanie z tygodnia 4 (transakcja typu `0x04` i `403
+ROLE_MISSING`) opisuje [week4-summary](../planning/weekly/week4/week4-summary.md).
+
+### Osobne kroki etapów 0 i 1 (pokaz, tydzień 5)
+
+Gdy partia powstała już w GUI operatora, stację uruchamiamy **na jej numerze** -
+bez tworzenia kolejnej partii:
+
+```bash
+STATION_KEY=... CERTIFICATE=... VERIFYING_CONTRACT=0x... \
+  simulator/scripts/run-stage.sh --stage 0 --batch-number B-2026-0100
+STATION_KEY=... CERTIFICATE=... VERIFYING_CONTRACT=0x... \
+  simulator/scripts/run-stage.sh --stage 1 --batch-number B-2026-0100
+```
+
+`run-stage.sh` wybiera scenariusz `ebike-stage-<etap>.yaml` (`startStage` w YAML).
+Dla etapu 1 runner **przed** zgłoszeniem sprawdza publiczną projekcję i wymaga
+`nextStage=1`, a po potwierdzeniu czeka na `nextStage=2` (`--wait-attempts`/`--wait-interval`).
+`--dry-run` sprawdza plan bez sieci. Certyfikat stacji musi mieć aktualne `issuedAt`
+(statyczne fixture'y są „z przyszłości”). Pełny pokaz w przeglądarce wymaga jeszcze
+widoku historii i tworzenia partii z GUI (Kuba, W5-07..W5-09).
 
 ## Komendy po inicjalizacji
 

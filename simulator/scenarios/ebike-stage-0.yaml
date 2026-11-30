@@ -1,0 +1,17 @@
+scenarioVersion: 1
+name: ebike-stage-0
+description: >-
+  Samodzielny krok etapu 0 dla partii utworzonej wcześniej (np. w GUI). Numer partii
+  podaj przez `--batch-number` (albo użyj `scripts/run-stage.sh --stage 0`). Scenariusz
+  NIE tworzy partii. Po przyjęciu zgłoszenia runner czeka, aż publiczna projekcja
+  pokaże nextStage=1; wymaga włączonego workera/relayera i indexera.
+batchNumber: B-2026-0001
+station:
+  reference: ST-001
+seed: 20261124
+startStage: 0
+steps:
+  - stageId: 0
+    expect:
+      httpStatus: 202
+      nextStage: 1
