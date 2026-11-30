@@ -75,6 +75,8 @@ Możesz też nadpisać wartości ad-hoc (mają priorytet nad `.env`):
 | `POSTGRES_PASSWORD` | `supplychain` | hasło użytkownika Postgres |
 | `BACKEND_URL` | `http://127.0.0.1:8080` | adres backendu |
 | `RPC_URL` | `http://127.0.0.1:8545` | adres Anvila |
+| `KUBO_API_URL` | `http://127.0.0.1:5001` | adres API lokalnego Kubo |
+| `RELAYER_WORKER_ENABLED` | `true` | włączenie workera relayera w `start-backend.sh` (dla `CHAIN_ID=31337` używa domyślnie publicznego klucza deweloperskiego Anvil #3) |
 | `CANONICAL_CONTRACT` | `0x5FbDB2315678afecb367f032d93F642f64180aa3` | adres, którego E2E oczekuje po resecie Anvila |
 
 ```bash

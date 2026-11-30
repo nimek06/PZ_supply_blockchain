@@ -1,6 +1,7 @@
 # Plan tygodnia 3 — domknięcie fundamentów i start frontendu
 
-**Data planu:** 2026-11-11. **Status:** do wykonania, nie raport ukończenia.
+**Data planu:** 2026-11-11. **Status:** zrealizowany; wyniki i otwarte punkty w
+[week3-summary.md](week3-summary.md).
 Tydzień oznacza etap harmonogramu projektu, nie datę kalendarzową.
 Podstawa: [wyniki tygodnia 2](../week2/week2-summary.md),
 [plan 12 tygodni](../../plan.md), [podział zadań](../../team-split.md)
@@ -59,34 +60,34 @@ W3-xx identyfikuje konkretny przyrost, nie nowe zadanie zamiast Txxx.
 
 - [x] W3-01 [P] [Plan:3.1] T013: sprawdzić istniejące `contracts/script/deploy-local.sh`, `DeploySupplyChain.s.sol`, `RegisterStation.s.sol`, `shared/abi/SupplyChain.abi.json` i `shared/deployments/local.json`; domknąć konfigurację osobnych adresów administratora, relayera, stacji i QA oraz rejestracji stacji etapów 0..3. Ponowne uruchomienie nie może niejawnie resetować łańcucha; opisać świadomy reset. Zweryfikowano na Anvil 31337: deploy, role, maska stacji 15 i idempotentne ponowne uruchomienie.
 - [x] W3-02 [Plan:3.1] T010: domknąć integrację istniejących `Eip712StationCertificateVerifier.java`, `StationCertificatePolicy.java`, `Web3jStationRegistry.java` w `backend/src/main/java/pl/pz/supplyblockchain/infrastructure/blockchain/` i portu `StationCertificateVerifier` z konfiguracją rzeczywistego lokalnego wdrożenia. Wynik domenowy to `StationIdentityVerification`. Przekazać Mikołajowi interfejs walidacji przed zapisem polecenia; nie przepisywać weryfikatora. Test lokalnego rejestru Anvil: 4/4.
-- [ ] W3-03 [P] [Plan:3.1] T019 (projekt): uaktualnić `docs/planning/weekly/week2/notes/adam-indexer-notes.md` przez dodanie bieżących ustaleń albo zapisać ich kontynuację w `docs/planning/weekly/week3/notes/`; uzgodnić z Mikołajem checkpoint, identyfikator deploymentu, event → command i granicę `CONFIRMED`. Przygotować zakres migracji projekcji i parametry `latest`/1 potwierdzenie/okno ponownego skanu, bez projektu indexera Amoy.
+- [x] W3-03 [P] [Plan:3.1] T019 (projekt): uaktualnić `docs/planning/weekly/week2/notes/adam-indexer-notes.md` przez dodanie bieżących ustaleń albo zapisać ich kontynuację w `docs/planning/weekly/week3/notes/`; uzgodnić z Mikołajem checkpoint, identyfikator deploymentu, event → command i granicę `CONFIRMED`. Przygotować zakres migracji projekcji i parametry `latest`/1 potwierdzenie/okno ponownego skanu, bez projektu indexera Amoy. (Zrealizowane: [adam-indexer-handoff.md](notes/adam-indexer-handoff.md) i migracja `V7` w PR #14.)
 
 ### P3.2 — Mikołaj: trwałe przyjęcie i przygotowanie kolejki
 
 **Wymagania:** REQ-002, REQ-004, REQ-005, REQ-006, REQ-009, REQ-012, REQ-013.
 **Przegląd:** Adam dla łańcucha, Robert dla przebiegu API.
 
-- [ ] W3-04 [Plan:3.2] T010/T011/T015: wpiąć wynik W3-02 do `backend/src/main/java/pl/pz/supplyblockchain/application/SubmitStageService.java` i konfiguracji Springa; odrzucać certyfikat nieznany, wygasły, odwołany, z niezgodnym adresem lub zakresem. Sprawdzić istniejące `AuthService.java`, `RoleService.java`, `SessionContextService.java`, `CommandQueryService.java`: role, owner, logout, `401`/`403`. Niedostępne RPC nie może oznaczać pozytywnej weryfikacji.
-- [ ] W3-05 [Plan:3.2] T014/T015: domknąć `SubmitStageService.java`, `CreateBatchService.java`, porty/repozytoria poleceń i constraints w `backend/src/main/java/pl/pz/supplyblockchain/infrastructure/persistence/`. Zachować idempotencję; zastąpienie po FAILED oprzeć na timestampie potwierdzonego bloku i rozstrzygnięciu prób, nie samym zegarze JVM. Nowe zmiany schematu wyłącznie kolejną migracją w `backend/src/main/resources/db/migration/`, bez zmiany V1–V5.
-- [ ] W3-06 [Plan:3.2] T014/T018 (przygotowanie): ustalić i dodać przejęcie/lease oraz trwałe aktualizacje statusów przez porty i adaptery w `backend/src/main/java/pl/pz/supplyblockchain/application/ports/` i `infrastructure/persistence/`. Przekazać kontrakt workera dla tygodnia 4: jedna instancja, krótkie transakcje DB, I/O poza blokadą, odzysk wygasłego lease. Adam dostaje interfejs checkpoint/projekcji z W3-03.
+- [x] W3-04 [Plan:3.2] T010/T011/T015: wpiąć wynik W3-02 do `backend/src/main/java/pl/pz/supplyblockchain/application/SubmitStageService.java` i konfiguracji Springa; odrzucać certyfikat nieznany, wygasły, odwołany, z niezgodnym adresem lub zakresem. Sprawdzić istniejące `AuthService.java`, `RoleService.java`, `SessionContextService.java`, `CommandQueryService.java`: role, owner, logout, `401`/`403`. Niedostępne RPC nie może oznaczać pozytywnej weryfikacji. (PR #12)
+- [x] W3-05 [Plan:3.2] T014/T015: domknąć `SubmitStageService.java`, `CreateBatchService.java`, porty/repozytoria poleceń i constraints w `backend/src/main/java/pl/pz/supplyblockchain/infrastructure/persistence/`. Zachować idempotencję; zastąpienie po FAILED oprzeć na timestampie potwierdzonego bloku i rozstrzygnięciu prób, nie samym zegarze JVM. Nowe zmiany schematu wyłącznie kolejną migracją w `backend/src/main/resources/db/migration/`, bez zmiany V1–V5. (PR #12)
+- [x] W3-06 [Plan:3.2] T014/T018 (przygotowanie): ustalić i dodać przejęcie/lease oraz trwałe aktualizacje statusów przez porty i adaptery w `backend/src/main/java/pl/pz/supplyblockchain/application/ports/` i `infrastructure/persistence/`. Przekazać kontrakt workera dla tygodnia 4: jedna instancja, krótkie transakcje DB, I/O poza blokadą, odzysk wygasłego lease. Adam dostaje interfejs checkpoint/projekcji z W3-03. (PR #12)
 
 ### P3.3 — Kuba: pierwszy frontend lokalny
 
 **Wymagania:** REQ-003, REQ-004, REQ-009, REQ-010, REQ-012, REQ-014.
 **Przegląd:** Robert dla UI/QR, Adam dla EIP-712.
 
-- [ ] W3-07 [P] [Plan:3.3] T005/T032: zainicjalizować React/TypeScript/Vite w istniejącym `frontend/`, zachowując README; dodać `frontend/package.json`, lockfile, router i providery w `frontend/src/app/`, lokalny HTTPS oraz komendy type-check/lint/build. Sprawdzić skaner QR na telefonie i zapisać wybór biblioteki w `frontend/README.md`.
-- [ ] W3-08 [Plan:3.3] T008/T011: dodać weryfikację `shared/fixtures/signature-vector.json` w `frontend/tests/` i obsługę lokalnej sieci/portfela w `frontend/src/lib/blockchain/`; w `frontend/src/lib/api/client.ts` obsłużyć SIWE challenge/verify/logout i Bearer tylko w pamięci. Przy zmianie konta/sieci wyczyścić sesję; odmowa podpisu ma być widocznym wynikiem, nie sukcesem.
-- [ ] W3-09 [Plan:3.3] T022 (start): przygotować widoki partii/statusu w `frontend/src/features/batches/` i `frontend/src/features/operator/` zgodne z `shared/schemas/openapi.yaml`. Na fixture'ach pokazać loading/empty/pending/error; podłączyć dostępne odczyty lokalne, wyraźnie oznaczać dane demonstracyjne i `stale`. Nie przedstawiać samego `202` ani `stale=true` jako potwierdzonej produkcji.
+- [x] W3-07 [P] [Plan:3.3] T005/T032: zainicjalizować React/TypeScript/Vite w istniejącym `frontend/`, zachowując README; dodać `frontend/package.json`, lockfile, router i providery w `frontend/src/app/`, lokalny HTTPS oraz komendy type-check/lint/build. Sprawdzić skaner QR na telefonie i zapisać wybór biblioteki w `frontend/README.md`. (PR #13)
+- [x] W3-08 [Plan:3.3] T008/T011: dodać weryfikację `shared/fixtures/signature-vector.json` w `frontend/tests/` i obsługę lokalnej sieci/portfela w `frontend/src/lib/blockchain/`; w `frontend/src/lib/api/client.ts` obsłużyć SIWE challenge/verify/logout i Bearer tylko w pamięci. Przy zmianie konta/sieci wyczyścić sesję; odmowa podpisu ma być widocznym wynikiem, nie sukcesem. (PR #13)
+- [x] W3-09 [Plan:3.3] T022 (start): przygotować widoki partii/statusu w `frontend/src/features/batches/` i `frontend/src/features/operator/` zgodne z `shared/schemas/openapi.yaml`. Na fixture'ach pokazać loading/empty/pending/error; podłączyć dostępne odczyty lokalne, wyraźnie oznaczać dane demonstracyjne i `stale`. Nie przedstawiać samego `202` ani `stale=true` jako potwierdzonej produkcji. (PR #13)
 
 ### P3.4 — Robert: scenariusze i bramka integracyjna
 
 **Wymagania:** REQ-003, REQ-004, REQ-005, REQ-006, REQ-011, REQ-012, REQ-013.
 **Przegląd:** Mikołaj dla API, Kuba dla instrukcji uruchomienia.
 
-- [ ] W3-10 [P] [Plan:3.4] T009/T020: dopasować istniejące `simulator/src/supply_chain_simulator/cli.py`, `client.py`, `runner.py` oraz `simulator/scenarios/` do aktualnego OpenAPI; zachować dry-run, accept-only i deterministyczny seed, bez nowego runnera.
-- [ ] W3-11 [Plan:3.4] T020/T027 (przygotowanie): po W3-01/W3-04/W3-05 uruchomić poprawne zgłoszenie oraz negatywne fixture'y profilu, podpisu i certyfikatu przez lokalne API. Przy braku workera scenariusz kończy się na trwałym `202`, nie czeka na fikcyjne potwierdzenie. Wynik opisać w `simulator/scenarios/README.md`.
-- [ ] W3-12 [Plan:3.4] T030 (przygotowanie): przeprowadzić wspólny odbiór i zapisać faktyczne komendy, wyniki, blokady oraz przekazanie do tygodnia 4 w `docs/planning/weekly/week3/week3-summary.md` dopiero po wykonaniu. Uruchomienie i reset opisać w `docs/guides/development.md`; nie dopisywać planowanych wyników jako zaliczonych.
+- [x] W3-10 [P] [Plan:3.4] T009/T020: dopasować istniejące `simulator/src/supply_chain_simulator/cli.py`, `client.py`, `runner.py` oraz `simulator/scenarios/` do aktualnego OpenAPI; zachować dry-run, accept-only i deterministyczny seed, bez nowego runnera. (PR #15)
+- [x] W3-11 [Plan:3.4] T020/T027 (przygotowanie): po W3-01/W3-04/W3-05 uruchomić poprawne zgłoszenie oraz negatywne fixture'y profilu, podpisu i certyfikatu przez lokalne API. Przy braku workera scenariusz kończy się na trwałym `202`, nie czeka na fikcyjne potwierdzenie. Wynik opisać w `simulator/scenarios/README.md`. (PR #15)
+- [x] W3-12 [Plan:3.4] T030 (przygotowanie): przeprowadzić wspólny odbiór i zapisać faktyczne komendy, wyniki, blokady oraz przekazanie do tygodnia 4 w `docs/planning/weekly/week3/week3-summary.md` dopiero po wykonaniu. Uruchomienie i reset opisać w `docs/guides/development.md`; nie dopisywać planowanych wyników jako zaliczonych. (PR #15)
 
 ## 3. Podział na dni
 

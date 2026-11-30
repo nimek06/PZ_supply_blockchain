@@ -1,7 +1,8 @@
 # Plan tygodnia 4 — pierwszy lokalny przepływ on-chain
 
-**Data planu:** 2026-11-11. **Status:** do wykonania po
-[tygodniu 3](../week3/week3-plan.md), nie raport gotowych integracji.
+**Data planu:** 2026-11-11. **Status:** zrealizowany częściowo; faktyczne wyniki i
+otwarte punkty (w tym odbiór pełnego pionu przeniesiony do tygodnia 5) opisuje
+[week4-summary.md](week4-summary.md).
 Podstawa: [plan projektu](../../plan.md), [podział zadań](../../team-split.md),
 [spec](../../../project/spec.md) i [wariant 1 / DEC-17](../../../decisions/local-blockchain-scope.md).
 
@@ -57,18 +58,18 @@ na jawnie oznaczonych fixture'ach; nie pozwala to zaliczyć pełnego pionu.
 **Wymagania:** REQ-002, REQ-004, REQ-005, REQ-006, REQ-008, REQ-012.
 **Przegląd:** Mikołaj dla Javy/SQL, Robert dla scenariusza reorgu.
 
-- [ ] W4-01 [P] [Plan:4.1] T019: dodać `backend/src/main/java/pl/pz/supplyblockchain/infrastructure/blockchain/ChainEventIndexer.java` i potrzebne porty. Odczytywać logi `BatchCreated`, `StageCompleted`, `StageRejected` od bloku wdrożenia, wyłącznie właściwego kontraktu; porządek `(blockNumber, transactionIndex, logIndex)`, identyfikacja deploymentu i deduplikacja eventów.
-- [ ] W4-02 [Plan:4.1] T019: dodać repozytoria projekcji/checkpointu w `backend/src/main/java/pl/pz/supplyblockchain/infrastructure/persistence/` i nową migrację w `backend/src/main/resources/db/migration/`, uzgodnioną z Mikołajem. Zapisywać eventy, projekcje, wynik skorelowanego polecenia i checkpoint atomowo; `StageRejected` daje `REJECTED` bez przesunięcia etapu. `CONFIRMED` nie wynika z samego `202`, wysłania ani receipt odczytanego przez worker.
-- [ ] W4-03 [Plan:4.1] T019/T024 (przygotowanie): podłączyć `backend/src/main/java/pl/pz/supplyblockchain/application/BatchQueryService.java` i odczyt statusu do rzeczywistych projekcji/freshness zamiast prowizorycznego widoku poleceń. Przy zmianie hash bloku cofnąć niekanoniczne eventy/projekcje i uzgodnić statusy poleceń w oknie ponownego skanu. Pełne publiczne API historii i paginacja pozostają na tygodnie 6–7.
+- [x] W4-01 [P] [Plan:4.1] T019: dodać `backend/src/main/java/pl/pz/supplyblockchain/infrastructure/blockchain/ChainEventIndexer.java` i potrzebne porty. Odczytywać logi `BatchCreated`, `StageCompleted`, `StageRejected` od bloku wdrożenia, wyłącznie właściwego kontraktu; porządek `(blockNumber, transactionIndex, logIndex)`, identyfikacja deploymentu i deduplikacja eventów. (PR #14)
+- [x] W4-02 [Plan:4.1] T019: dodać repozytoria projekcji/checkpointu w `backend/src/main/java/pl/pz/supplyblockchain/infrastructure/persistence/` i nową migrację w `backend/src/main/resources/db/migration/`, uzgodnioną z Mikołajem. Zapisywać eventy, projekcje, wynik skorelowanego polecenia i checkpoint atomowo; `StageRejected` daje `REJECTED` bez przesunięcia etapu. `CONFIRMED` nie wynika z samego `202`, wysłania ani receipt odczytanego przez worker. (PR #14, migracja `V7`)
+- [x] W4-03 [Plan:4.1] T019/T024 (przygotowanie): podłączyć `backend/src/main/java/pl/pz/supplyblockchain/application/BatchQueryService.java` i odczyt statusu do rzeczywistych projekcji/freshness zamiast prowizorycznego widoku poleceń. Przy zmianie hash bloku cofnąć niekanoniczne eventy/projekcje i uzgodnić statusy poleceń w oknie ponownego skanu. Pełne publiczne API historii i paginacja pozostają na tygodnie 6–7. (PR #14)
 
 ### P4.2 — Mikołaj: sender i minimalny worker z Kubo
 
 **Wymagania:** REQ-001, REQ-002, REQ-004, REQ-005, REQ-006, REQ-007, REQ-012, REQ-013, REQ-014.
 **Przegląd:** Adam dla transakcji, Kuba dla użycia adaptera Kubo.
 
-- [ ] W4-04 [Plan:4.2] T017: dodać `backend/src/main/java/pl/pz/supplyblockchain/infrastructure/blockchain/RelayerTransactionSender.java`, wykorzystując istniejące `Eip1559TransactionSigner.java`, `CompleteStageCallEncoder.java`, `RelayerFeePolicy.java` i porty prób. Obsłużyć `createBatch` i etap 0; jeden writer/nonce, EIP-1559 lokalne, trwały zapis podpisanych bajtów i obliczonego tx hash **przed** `eth_sendRawTransaction`, uzgadnianie po timeout. Bez wrapperowego `.send()`, `DefaultGasProvider` i fee-bump.
-- [ ] W4-05 [Plan:4.2] T016/T018: dodać `backend/src/main/java/pl/pz/supplyblockchain/infrastructure/queue/RelayerWorker.java`. Przejąć zadanie przez mechanizm z W3-06, pinować dokładne bajty JCS przez istniejący port `ReportStorage`, zapisać CID i checkpoint kroku, wykonać preflight oraz wysłać przez W4-04. Dla CREATE_BATCH pominąć raport/IPFS; dla STAGE sprawdzić stan, deadline i aktualność rejestru stacji. I/O poza długą transakcją DB.
-- [ ] W4-06 [Plan:4.2] T018/T021 (przygotowanie): domknąć odzysk po restarcie, kontrolowany retry błędów przejściowych i jawne FAILED dla trwałego błędu według protokołu. Po nieznanym wyniku RPC szukać wcześniejszego tx hash i ewentualnie wysłać te same bajty, bez nowej operacji. Pozytywny raport etapu 2 bez approval zatrzymać jako `WAITING_FOR_QA` po pinowaniu, bez rezerwacji nonce i bez blokowania workera; negatywny raport realizuje `StageRejected` zgodnie z regułami kontraktu.
+- [x] W4-04 [Plan:4.2] T017: dodać `backend/src/main/java/pl/pz/supplyblockchain/infrastructure/blockchain/RelayerTransactionSender.java`, wykorzystując istniejące `Eip1559TransactionSigner.java`, `CompleteStageCallEncoder.java`, `RelayerFeePolicy.java` i porty prób. Obsłużyć `createBatch` i etap 0; jeden writer/nonce, EIP-1559 lokalne, trwały zapis podpisanych bajtów i obliczonego tx hash **przed** `eth_sendRawTransaction`, uzgadnianie po timeout. Bez wrapperowego `.send()`, `DefaultGasProvider` i fee-bump. (PR #12; poprawka typu tx `0x02` domknięta w PR #17)
+- [x] W4-05 [Plan:4.2] T016/T018: dodać `backend/src/main/java/pl/pz/supplyblockchain/infrastructure/queue/RelayerWorker.java`. Przejąć zadanie przez mechanizm z W3-06, pinować dokładne bajty JCS przez istniejący port `ReportStorage`, zapisać CID i checkpoint kroku, wykonać preflight oraz wysłać przez W4-04. Dla CREATE_BATCH pominąć raport/IPFS; dla STAGE sprawdzić stan, deadline i aktualność rejestru stacji. I/O poza długą transakcją DB. (PR #12, rozszerzenia w PR #17)
+- [x] W4-06 [Plan:4.2] T018/T021 (przygotowanie): domknąć odzysk po restarcie, kontrolowany retry błędów przejściowych i jawne FAILED dla trwałego błędu według protokołu. Po nieznanym wyniku RPC szukać wcześniejszego tx hash i ewentualnie wysłać te same bajty, bez nowej operacji. Pozytywny raport etapu 2 bez approval zatrzymać jako `WAITING_FOR_QA` po pinowaniu, bez rezerwacji nonce i bez blokowania workera; negatywny raport realizuje `StageRejected` zgodnie z regułami kontraktu. (PR #12, migracja `V8` i wygaszanie QA w PR #17)
 
 ### P4.3 — Kuba: rzeczywiste odczyty i statusy UI
 
@@ -84,9 +85,9 @@ na jawnie oznaczonych fixture'ach; nie pozwala to zaliczyć pełnego pionu.
 **Wymagania:** REQ-001..008, REQ-011..014 (część QA tylko blokowanie bez approval).
 **Przegląd:** Adam i Mikołaj dla dowodów chain/API, Kuba dla instrukcji.
 
-- [ ] W4-10 [P] [Plan:4.4] T020: rozwinąć istniejące scenariusze w `simulator/scenarios/` i `simulator/src/supply_chain_simulator/runner.py` dla pionu partia → etap 0; czekać na potwierdzenie API i odczyt kontraktu z limitem czasu. Dry-run/accept-only pozostają osobnymi trybami i nie mogą zastępować pozytywnego wyniku E2E.
-- [ ] W4-11 [Plan:4.4] T020/T027: po W4-02/W4-03/W4-06 wykonać pion na Anvil/Kubo/PostgreSQL bez ręcznych zmian DB. Sprawdzić zgodność CID/JCS/hash z eventem, 10 ponowień, restart po zapisie CID i po wysłaniu, niedostępne Kubo/RPC oraz odrzucenie złego podpisu/certyfikatu. Przypadek reorgu uzgodnić z Adamem; pozytywnego QA nie zaliczać bez niezależnego podpisu.
-- [ ] W4-12 [Plan:4.4] T030 (przygotowanie): zapisać faktyczne wyniki i otwarte luki w `docs/planning/weekly/week4/week4-summary.md` dopiero po odbiorze. Dodać do `docs/guides/development.md` i `simulator/scenarios/README.md` komendy powtarzalnego uruchomienia, timeouty, reset i granice pokazanego pionu.
+- [x] W4-10 [P] [Plan:4.4] T020: rozwinąć istniejące scenariusze w `simulator/scenarios/` i `simulator/src/supply_chain_simulator/runner.py` dla pionu partia → etap 0; czekać na potwierdzenie API i odczyt kontraktu z limitem czasu. Dry-run/accept-only pozostają osobnymi trybami i nie mogą zastępować pozytywnego wyniku E2E. (PR #16)
+- [ ] W4-11 [Plan:4.4] T020/T027: po W4-02/W4-03/W4-06 wykonać pion na Anvil/Kubo/PostgreSQL bez ręcznych zmian DB. Sprawdzić zgodność CID/JCS/hash z eventem, 10 ponowień, restart po zapisie CID i po wysłaniu, niedostępne Kubo/RPC oraz odrzucenie złego podpisu/certyfikatu. Przypadek reorgu uzgodnić z Adamem; pozytywnego QA nie zaliczać bez niezależnego podpisu. (W W4 zablokowane przez W4-04; przeniesione do W5-11.)
+- [x] W4-12 [Plan:4.4] T030 (przygotowanie): zapisać faktyczne wyniki i otwarte luki w `docs/planning/weekly/week4/week4-summary.md` dopiero po odbiorze. Dodać do `docs/guides/development.md` i `simulator/scenarios/README.md` komendy powtarzalnego uruchomienia, timeouty, reset i granice pokazanego pionu. (PR #16)
 
 ## 4. Podział na dni
 

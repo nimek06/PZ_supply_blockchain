@@ -2,7 +2,7 @@
 
 **Cel:** odtwarzalne lokalne wdrożenie, certyfikaty gotowe do wpięcia w przyjęcie
 i uzgodniony projekt lokalnego indexera.
-**Status:** plan, nie raport wykonania.
+**Status:** zakończone (W3-01..W3-03 wdrożone w PR #14; podsumowanie w [week3-summary.md](../week3-summary.md)).
 Plan nadrzędny: [tydzień 3](../week3-plan.md), sekcja P3.1.
 Zakres: [wariant 1 / DEC-17](../../../../decisions/local-blockchain-scope.md).
 Kontynuacja: [tydzień 4](../../week4/plans/adam-plan.md).
@@ -16,9 +16,10 @@ Kontynuacja: [tydzień 4](../../week4/plans/adam-plan.md).
   certyfikatu, polityki i odczytu rejestru dla rzeczywistego lokalnego wdrożenia.
   Przekazać Mikołajowi port `StationCertificateVerifier` i sposób interpretacji
   wyniku `StationIdentityVerification`; nie pisać drugiego weryfikatora.
-- [ ] W3-03 [Plan:3.1] T019: uzgodnić z Mikołajem checkpoint, identyfikator
+- [x] W3-03 [Plan:3.1] T019: uzgodnić z Mikołajem checkpoint, identyfikator
   deploymentu, korelację event → command, projekcje i granicę `CONFIRMED`.
   Lokalnie `latest` + 1 potwierdzenie, okno ponownego skanu i porównanie hash bloku.
+  (Zrealizowane i wdrożone w migracji `V7` w PR #14; kolejna migracja `V8` dodana w PR #17.)
 
 ## Plan dni
 
