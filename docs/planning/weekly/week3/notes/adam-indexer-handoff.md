@@ -1,6 +1,6 @@
 # Adam — wejście do T019 (tydzień 3)
 
-**Status:** propozycja do uzgodnienia z Mikołajem przed migracją i implementacją.
+**Status:** zrealizowane w migracji `V7__chain_event_indexer.sql` i PR #14 (`ChainEventIndexer`, `JdbcChainEventStore`, `BatchQueryService`); zachowane jako dokumentacja podjętych ustaleń.
 Zakres lokalny według [DEC-17](../../../../decisions/local-blockchain-scope.md);
 rozwinięcie historycznego spike'u:
 [notatka tygodnia 2](../../week2/notes/adam-indexer-notes.md).
@@ -78,5 +78,4 @@ indexera jako uzgodnionego.
   właśnie wdrożonym Anvilu (4/4), w tym odczyt stacji oraz weryfikację fixture'u
   certyfikatu. Testy jednostkowe weryfikatora, rejestru i przyjęcia zgłoszenia
   również przeszły.
-- **W3-03:** przygotowano powyższą propozycję; uzgodnienie z Mikołajem pozostaje
-  otwarte.
+- **W3-03:** ustalenia wdrożone w migracji `V7` (PR #14); na `V7` opiera się kolejna migracja `V8` (PR #17).

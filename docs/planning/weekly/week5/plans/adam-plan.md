@@ -1,7 +1,7 @@
 # Adam — tydzień 5
 
 **Cel:** kanoniczna historia etapów dostępna w GUI oraz poprawny lokalny deploy.
-**Status:** plan, nie raport wykonania.
+**Status:** wykonanie i odbiór techniczny modułu zakończone; przegląd zespołowy oraz odbiór pokazu GUI z Kubą i Robertem pozostają do potwierdzenia.
 Plan nadrzędny: [tydzień 5](../week5-plan.md), sekcja P5.1.
 Wejście: [Twój tydzień 4](../../week4/plans/adam-plan.md) i
 [podsumowanie W4](../../week4/week4-summary.md).
@@ -9,9 +9,9 @@ Zakres: [wariant 1 / DEC-17](../../../../decisions/local-blockchain-scope.md).
 
 ## Zadania
 
-- [ ] W5-01 [Plan:4.1] T019: sprawdzić na rzeczywistych `StageCompleted` etapów 0 i 1 kolejność, deduplikację, projekcje i korelację poleceń. W rozszerzeniu sprawdzić `StageRejected`: `CONFIRMED`/`outcome=REJECTED` bez przesunięcia etapu.
-- [ ] W5-02 [Plan:6.1] T024 (część przyspieszona): dodać publiczny `GET /api/v1/batches/{batchId}/history` według OpenAPI: kanoniczne etapy dla właściwego deploymentu/partii, kolejność bloku/transakcji/logu, wymagane pola, freshness i paginacja z obsługą nieaktualnego kursora po reorgu. Nie ujawniać prywatnych danych. Przetestować pustą i wielostronicową historię, odrzucenia, nieznaną partię oraz usunięcie cofniętego zdarzenia.
-- [ ] W5-03 [Plan:3.1/4.1] T013/T019: poprawić lokalny deploy, aby testowy operator otrzymał `OPERATOR_ROLE`; zachować rozdział ról i powtarzalność. Z Mikołajem uzgodnić włączenie workera, z Robertem odbiór harnessu.
+- [x] W5-01 [Plan:4.1] T019: sprawdzić na rzeczywistych `StageCompleted` etapów 0 i 1 kolejność, deduplikację, projekcje i korelację poleceń. W rozszerzeniu sprawdzić `StageRejected`: `CONFIRMED`/`outcome=REJECTED` bez przesunięcia etapu.
+- [x] W5-02 [Plan:6.1] T024 (część przyspieszona): dodać publiczny `GET /api/v1/batches/{batchId}/history` według OpenAPI: kanoniczne etapy dla właściwego deploymentu/partii, kolejność bloku/transakcji/logu, wymagane pola, freshness i paginacja z obsługą nieaktualnego kursora po reorgu. Nie ujawniać prywatnych danych. Przetestować pustą i wielostronicową historię, odrzucenia, nieznaną partię oraz usunięcie cofniętego zdarzenia.
+- [x] W5-03 [Plan:3.1/4.1] T013/T019: poprawić lokalny deploy, aby testowy operator otrzymał `OPERATOR_ROLE`; zachować rozdział ról i powtarzalność. Z Mikołajem uzgodnić włączenie workera, z Robertem odbiór harnessu.
 
 ## Plan dni
 
@@ -44,3 +44,10 @@ właściwe role. Kontrole według [testing](../../../../guides/testing.md).
 Wymagania: REQ-001/002/005/006/008/012; mapowanie w planie wspólnym.
 
 **Poza zakresem:** indexer Amoy, pełna weryfikacja raportu w paszporcie i panel QA.
+
+## Postęp implementacji
+
+- **W5-01:** poprawiono odtwarzanie projekcji w `JdbcChainEventStore.rewind` (odczyt pozycji bloku/transakcji/logu z kolumn `chain_events`) oraz normalizację adresu zerowego `qaOperator` do `null` w `ChainEventIndexer`. Test integracyjny `ChainEventStoreIT` na PostgreSQL 16 potwierdza `StageCompleted` dla etapów 0 i 1 (`nextStage=2`), deduplikację, `StageRejected` (`CONFIRMED`/`REJECTED` bez przesunięcia etapu) oraz częściowy i pełny rollback.
+- **W5-02:** dodano publiczny `GET /api/v1/batches/{batchId}/history` (`BatchController`, `BatchQueryService`, `JdbcBatchHistoryRepository`, `ErrorCode.CURSOR_STALE` → `400`). Odpowiedź przechodzi walidację schematu `HistoryPage` z `shared/schemas/openapi.yaml`; pokryto pustą i wielostronicową historię, `REJECTED`, izolację deploymentu, nieznaną partię (`404`) oraz znikanie cofniętych zdarzeń i `400 CURSOR_STALE` po `rewind`.
+- **W5-03:** `contracts/script/deploy-local.sh` nadaje `OPERATOR_ROLE` dla `LOCAL_OPERATOR_ADDRESS` (domyślnie Anvil #3), odbiera `OPERATOR_ROLE` adminowi i zachowuje idempotencję (zweryfikowano dwukrotnym uruchomieniem na Anvilu 31337). `backend/scripts/local-e2e/start-backend.sh` przekazuje konfigurację workera (`RELAYER_WORKER_ENABLED`, `RELAYER_PRIVATE_KEY` dla `chainId=31337`) oraz `KUBO_API_URL`.
+- **Testy:** `./mvnw -o verify` z bazą PostgreSQL 16 `supplychain_test` — 355 testów jednostkowych PASS, 59 testów integracyjnych PASS (0 błędów). Formalny przegląd zespołowy i pełny odbiór pokazu GUI (W5-11) pozostają otwarte.

@@ -44,12 +44,13 @@ Stan po skrypcie (publiczne klucze deweloperskie Anvila):
 | #0 `0xf39F…2266` | `DEFAULT_ADMIN_ROLE`, wystawca certyfikatu testowego |
 | #1 `0x7099…79C8` | stacja ST-001: `stageMask` 15, `expiresAt` 1831536000 |
 | #2 `0x3C44…93BC` | `QA_INSPECTOR_ROLE` (operator zmiany) |
-| #3 `0x90F7…3906` | `RELAYER_ROLE` |
+| #3 `0x90F7…3906` | `RELAYER_ROLE`, `OPERATOR_ROLE` (tworzenie partii przez API/GUI) |
 
 Na czystym łańcuchu kontrakt trafia pod `0x5FbDB2315678afecb367f032d93F642f64180aa3`.
 Tego adresu używają fixture'y i `application-local.yaml`. Skrypt kończy się linią
 `Backend: CHAIN_ID=31337 CONTRACT_ADDRESS=…`. Inny relayer ustawisz zmienną
-`LOCAL_RELAYER_ADDRESS`. Musi to być konto różne od admina, stacji i QA
+`LOCAL_RELAYER_ADDRESS`, a osobnego operatora zmienną `LOCAL_OPERATOR_ADDRESS`.
+Relayer musi być różny od admina, stacji i QA, a operator różny od admina i stacji
 ([access-control](../../docs/rules/access-control.md)).
 
 **Ponowne uruchomienie.** Skrypt odnajduje ostatnie wdrożenie zapisane w `broadcast/`.

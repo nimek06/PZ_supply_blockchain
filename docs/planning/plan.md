@@ -7,11 +7,11 @@ tekst mówi inaczej. **Podział zadań:** [team-split](team-split.md) (zastępuj
 kolumny „Osoba” poniżej).
 **Aktualizacja zakresu 2026-11-11:** [wariant 1 / DEC-17](../decisions/local-blockchain-scope.md)
 zastępuje wcześniejszy obowiązek pełnej integracji z Amoy i Pinatą.
-**Status:** plan wykonawczy, nie lista ukończonych prac. Stan po tygodniu 2:
-[podsumowanie](weekly/week2/week2-summary.md). Checkboxy głównego katalogu zadań
+**Status:** plan wykonawczy, nie lista ukończonych prac. Podsumowania zakończonych etapów:
+[tydzień 2](weekly/week2/week2-summary.md), [tydzień 3](weekly/week3/week3-summary.md),
+[tydzień 4](weekly/week4/week4-summary.md). Checkboxy głównego katalogu zadań
 nie są raportem postępu; istniejący kod rozwijamy, nie tworzymy ponownie.
-**Bieżące plany:** [tydzień 3](weekly/week3/week3-plan.md),
-[tydzień 4](weekly/week4/week4-plan.md).
+**Bieżący plan:** [tydzień 5](weekly/week5/week5-plan.md).
 
 ## 1. Cel i zasady wykonania
 

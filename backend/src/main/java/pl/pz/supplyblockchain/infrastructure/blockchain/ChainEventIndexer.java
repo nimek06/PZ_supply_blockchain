@@ -42,6 +42,7 @@ public class ChainEventIndexer {
 
     private static final Logger LOG = LoggerFactory.getLogger(ChainEventIndexer.class);
     private static final int MAX_REORG_ANCHORS = 64;
+    private static final String ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
     private static final Event BATCH_CREATED = new Event(
             "BatchCreated",
@@ -295,7 +296,8 @@ public class ChainEventIndexer {
             int reportHashIndex;
             int cidIndex;
             if ("StageCompleted".equals(eventType)) {
-                qaOperator = address(data.get(1));
+                String decodedQaOperator = address(data.get(1));
+                qaOperator = ZERO_ADDRESS.equals(decodedQaOperator) ? null : decodedQaOperator;
                 reportHashIndex = 2;
                 cidIndex = 3;
             } else {

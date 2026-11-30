@@ -8,16 +8,27 @@ require_tools docker java curl jq
 address=$(contract_address)
 deployment_block=$(jq -er '.deploymentBlock' "$DEPLOYMENTS_FILE")
 
+relayer_key="${RELAYER_PRIVATE_KEY:-}"
+if [[ "$RELAYER_WORKER_ENABLED" == "true" && -z "$relayer_key" ]]; then
+  [[ "$CHAIN_ID" == "31337" ]] ||
+    die "RELAYER_PRIVATE_KEY jest wymagane poza lokalnym chainId 31337"
+  relayer_key="$ANVIL_RELAYER_KEY"
+fi
+
 info "Buduję i uruchamiam backend (log: $BACKEND_LOG)"
 cd "$BACKEND_DIR"
 ./mvnw -q package -DskipTests
 DB_URL="jdbc:postgresql://127.0.0.1:$POSTGRES_PORT/$POSTGRES_DB" \
 DB_USER="$POSTGRES_USER" \
 DB_PASSWORD="$POSTGRES_PASSWORD" \
+CHAIN_ID="$CHAIN_ID" \
 CHAIN_RPC_URL="$RPC_URL" \
 CONTRACT_ADDRESS="$address" \
 CHAIN_DEPLOYMENT_BLOCK="$deployment_block" \
 CHAIN_INDEXER_ENABLED=true \
+KUBO_API_URL="$KUBO_API_URL" \
+RELAYER_WORKER_ENABLED="$RELAYER_WORKER_ENABLED" \
+RELAYER_PRIVATE_KEY="$relayer_key" \
 STATION_TRUSTED_ISSUERS="0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266" \
 java -jar "$BACKEND_DIR/target/supply-blockchain-backend-0.1.0-SNAPSHOT.jar" > "$BACKEND_LOG" 2>&1 &
 backend_pid=$!
