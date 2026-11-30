@@ -8,14 +8,18 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import pl.pz.supplyblockchain.api.dto.BatchResponse;
 import pl.pz.supplyblockchain.api.dto.CommandAcceptedResponse;
 import pl.pz.supplyblockchain.api.dto.CreateBatchRequest;
+import pl.pz.supplyblockchain.api.dto.HistoryEntryResponse;
+import pl.pz.supplyblockchain.api.dto.HistoryPageResponse;
 import pl.pz.supplyblockchain.api.dto.ProjectionFreshnessResponse;
 import pl.pz.supplyblockchain.application.AuthService;
 import pl.pz.supplyblockchain.application.BatchQueryService;
 import pl.pz.supplyblockchain.application.CreateBatchService;
+import pl.pz.supplyblockchain.application.batch.BatchHistoryPageView;
 import pl.pz.supplyblockchain.application.batch.BatchView;
 import pl.pz.supplyblockchain.domain.StageCommand;
 
@@ -63,6 +67,39 @@ public class BatchController {
     @GetMapping("/batch-numbers/{batchNumber}")
     public BatchResponse getByBatchNumber(@PathVariable String batchNumber) {
         return toResponse(batchQueryService.findByBatchNumber(batchNumber));
+    }
+
+    @GetMapping("/batches/{batchId}/history")
+    public HistoryPageResponse getHistory(
+            @PathVariable String batchId,
+            @RequestParam(value = "limit", required = false) Integer limit,
+            @RequestParam(value = "cursor", required = false) String cursor) {
+        BatchHistoryPageView page = batchQueryService.findHistory(batchId, limit, cursor);
+        BatchView.ProjectionFreshness projection = page.projection();
+        return new HistoryPageResponse(
+                page.items().stream().map(BatchController::toHistoryEntry).toList(),
+                page.nextCursor(),
+                new ProjectionFreshnessResponse(
+                        projection.lastIndexedBlock(),
+                        projection.requiredConfirmations(),
+                        projection.stale()));
+    }
+
+    private static HistoryEntryResponse toHistoryEntry(BatchHistoryPageView.HistoryEntryView entry) {
+        return new HistoryEntryResponse(
+                entry.stageId(),
+                entry.stageCode(),
+                entry.outcome(),
+                entry.reportHash(),
+                entry.cid(),
+                entry.station(),
+                entry.qaOperator(),
+                entry.txHash(),
+                entry.blockNumber(),
+                entry.txIndex(),
+                entry.logIndex(),
+                entry.confirmations(),
+                entry.confirmed());
     }
 
     private static BatchResponse toResponse(BatchView view) {

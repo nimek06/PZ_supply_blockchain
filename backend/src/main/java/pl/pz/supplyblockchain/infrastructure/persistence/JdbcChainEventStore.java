@@ -15,6 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import pl.pz.supplyblockchain.application.ports.BatchProjection;
 import pl.pz.supplyblockchain.application.ports.BatchProjectionRepository;
@@ -130,22 +131,21 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
                 "DELETE FROM stage_projections WHERE chain_id = ? AND contract_address = ?",
                 deploymentId.chainId(),
                 deploymentId.contractAddress());
-        List<String> payloads = jdbcTemplate.query(
+        // Pozycja (blok, hash, tx, log) pochodzi z kolumn, a nie z payloadu: indexer zapisuje
+        // w payloadzie tylko pola zdarzenia, więc odtworzenie z samego JSON-a gubiło hash bloku.
+        List<ChainEvent> canonicalEvents = jdbcTemplate.query(
                 """
-                SELECT payload::text
+                SELECT event_type, block_number, block_hash, transaction_index, log_index,
+                       transaction_hash, batch_id, payload::text AS payload
                   FROM chain_events
                  WHERE chain_id = ? AND contract_address = ? AND canonical
                  ORDER BY block_number, transaction_index, log_index
                 """,
-                (rs, rowNum) -> rs.getString(1),
+                (rs, rowNum) -> storedEvent(rs),
                 deploymentId.chainId(),
                 deploymentId.contractAddress());
-        for (String payload : payloads) {
-            try {
-                updateProjection(deploymentId, objectMapper.readValue(payload, ChainEvent.class));
-            } catch (JacksonException exception) {
-                throw new IllegalStateException("stored chain event payload is invalid", exception);
-            }
+        for (ChainEvent event : canonicalEvents) {
+            updateProjection(deploymentId, event);
         }
 
         jdbcTemplate.update(
@@ -482,6 +482,37 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
                     deploymentId.contractAddress(),
                     event.batchId());
         }
+    }
+
+    private ChainEvent storedEvent(ResultSet rs) throws SQLException {
+        String payload = rs.getString("payload");
+        JsonNode fields;
+        try {
+            fields = objectMapper.readTree(payload);
+        } catch (JacksonException exception) {
+            throw new IllegalStateException("stored chain event payload is invalid", exception);
+        }
+        JsonNode stage = fields.path("stageId");
+        return new ChainEvent(
+                rs.getString("event_type"),
+                rs.getLong("block_number"),
+                rs.getString("block_hash"),
+                rs.getLong("transaction_index"),
+                rs.getLong("log_index"),
+                rs.getString("transaction_hash"),
+                rs.getString("batch_id"),
+                text(fields, "batchNumber"),
+                stage.isNumber() ? stage.intValue() : null,
+                text(fields, "stationAddress"),
+                text(fields, "qaOperator"),
+                text(fields, "reportHash"),
+                text(fields, "cid"),
+                payload);
+    }
+
+    private static String text(JsonNode node, String field) {
+        JsonNode value = node.path(field);
+        return value.isString() ? value.asString() : null;
     }
 
     private static boolean equalHex(String left, String right) {

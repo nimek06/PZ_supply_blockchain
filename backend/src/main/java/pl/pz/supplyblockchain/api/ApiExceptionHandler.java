@@ -112,7 +112,8 @@ public class ApiExceptionHandler {
 
     private static HttpStatus statusFor(ErrorCode code) {
         return switch (code) {
-            case INVALID_REQUEST, SCHEMA_VIOLATION, DEADLINE_EXPIRED, DEADLINE_TOO_FAR -> HttpStatus.BAD_REQUEST;
+            case INVALID_REQUEST, SCHEMA_VIOLATION, DEADLINE_EXPIRED, DEADLINE_TOO_FAR, CURSOR_STALE ->
+                    HttpStatus.BAD_REQUEST;
             case PROFILE_VIOLATION -> HttpStatus.UNPROCESSABLE_ENTITY;
             case INVALID_SIGNATURE, SIGNER_MISMATCH, FORBIDDEN, ROLE_MISSING,
                     STATION_NOT_ACTIVE, CERTIFICATE_INVALID, REGISTRY_MISMATCH,

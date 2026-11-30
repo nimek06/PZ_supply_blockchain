@@ -9,6 +9,7 @@
 # Zmienne (opcjonalne):
 #   RPC_URL                domyślnie http://127.0.0.1:${ANVIL_PORT:-8545}, z --docker http://anvil:8545
 #   LOCAL_RELAYER_ADDRESS  konto z RELAYER_ROLE (domyślnie Anvil #3; oddzielone od admina)
+#   LOCAL_OPERATOR_ADDRESS konto z OPERATOR_ROLE (domyślnie Anvil #3; oddzielone od admina i stacji)
 #   COMPOSE_NETWORK        sieć Compose dla --docker (domyślnie pz-supply_default)
 #
 # Ponowne uruchomienie nie tworzy nowego kontraktu: jeśli ostatnie wdrożenie z broadcast/
@@ -42,11 +43,13 @@ readonly LOCAL_CHAIN_ID=31337
 readonly ANVIL_ADMIN_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
 readonly ANVIL_ADMIN=0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 # #0: admin i wystawca
 readonly ANVIL_RELAYER=0x90F79bf6EB2c4f870365E785982E1f101E93b906 # #3: relayer
+readonly ANVIL_OPERATOR=0x90F79bf6EB2c4f870365E785982E1f101E93b906 # #3: operator produkcji
 readonly ANVIL_QA=0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC    # #2: operator zmiany (QA)
 readonly FIXTURE_ADDRESS=0x5FbDB2315678afecb367f032d93F642f64180aa3 # #0 przy nonce 0
 readonly foundry_image=ghcr.io/foundry-rs/foundry:v1.8.6          # jak w compose.yaml
 readonly DEADLINE_WINDOW=3600
 relayer="${LOCAL_RELAYER_ADDRESS:-$ANVIL_RELAYER}"
+operator="${LOCAL_OPERATOR_ADDRESS:-$ANVIL_OPERATOR}"
 
 command -v jq >/dev/null || die "brak jq (macOS 15+ ma wbudowany; inaczej brew/apt install jq)"
 command -v shasum >/dev/null || die "brak shasum (potrzebny w export-deployment.sh)"
@@ -61,6 +64,7 @@ station_expires=$(jq -er '.registryCall.expiresAt' "$fixture")
 station_mask=$(jq -er '.registryCall.stageMask' "$fixture")
 
 [[ $relayer =~ ^0x[0-9a-fA-F]{40}$ ]] || die "LOCAL_RELAYER_ADDRESS ma zły format: $relayer"
+[[ $operator =~ ^0x[0-9a-fA-F]{40}$ ]] || die "LOCAL_OPERATOR_ADDRESS ma zły format: $operator"
 [[ $station_mask == 15 ]] || die "certyfikat testowy musi zezwalać na etapy 0..3 (stageMask=15)"
 for address in "$ANVIL_ADMIN" "$ANVIL_QA" "$station"; do
   [[ $address =~ ^0x[0-9a-fA-F]{40}$ ]] || die "niepoprawny adres konta lokalnego: $address"
@@ -68,6 +72,10 @@ done
 for address in "$ANVIL_ADMIN" "$ANVIL_QA" "$station"; do
   [[ $(lower "$relayer") != "$(lower "$address")" ]] ||
     die "admin, relayer, stacja i QA muszą używać oddzielnych adresów"
+done
+for address in "$ANVIL_ADMIN" "$station"; do
+  [[ $(lower "$operator") != "$(lower "$address")" ]] ||
+    die "operator musi używać oddzielnego adresu od admina i stacji"
 done
 [[ $(lower "$ANVIL_ADMIN") != "$(lower "$ANVIL_QA")" &&
    $(lower "$ANVIL_ADMIN") != "$(lower "$station")" &&
@@ -196,7 +204,7 @@ revoke_if_present() {
   local role
   role=$(cast call "$address" "$1()(bytes32)" --rpc-url "$RPC_URL")
   has_role "$role" "$2" || return 0
-  info "Odbieram $1 kontu $2 (oddzielam konto relayera od admina)"
+  info "Odbieram $1 kontu $2 (oddzielam role od admina)"
   cast send "$address" "revokeRole(bytes32,address)" "$role" "$2" \
     --private-key "$ANVIL_ADMIN_KEY" --rpc-url "$RPC_URL" >/dev/null
   ! has_role "$role" "$2" || die "nie udało się odebrać $1 kontu $2"
@@ -206,6 +214,8 @@ has_role 0x0000000000000000000000000000000000000000000000000000000000000000 "$AN
   die "Anvil #0 nie ma DEFAULT_ADMIN_ROLE w $address - nowy kontrakt: --fresh albo restart Anvila"
 grant_if_missing RELAYER_ROLE "$relayer"
 revoke_if_present RELAYER_ROLE "$ANVIL_ADMIN"
+grant_if_missing OPERATOR_ROLE "$operator"
+revoke_if_present OPERATOR_ROLE "$ANVIL_ADMIN"
 grant_if_missing QA_INSPECTOR_ROLE "$ANVIL_QA"
 
 info "Stacja ST-001 zgodnie z registryCall z shared/fixtures/station-certificate.json"
@@ -232,6 +242,7 @@ echo
 echo "Gotowe: SupplyChain $deployed na chainId $LOCAL_CHAIN_ID (blok wdrożenia $block)"
 echo "  admin, wystawca  $ANVIL_ADMIN (Anvil #0)"
 echo "  relayer          $relayer"
+echo "  operator         $operator"
 echo "  QA               $ANVIL_QA (Anvil #2)"
 echo "  stacja ST-001    $station (Anvil #1), ważna do $station_expires, maska $station_mask"
 echo "Backend: CHAIN_ID=$LOCAL_CHAIN_ID CONTRACT_ADDRESS=$(lower "$deployed")"

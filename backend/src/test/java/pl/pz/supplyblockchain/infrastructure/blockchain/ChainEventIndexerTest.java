@@ -100,6 +100,24 @@ class ChainEventIndexerTest {
     }
 
     @Test
+    void decodesZeroQaOperatorOnStageCompletedAsNull() throws Exception {
+        Log completed = log(
+                STAGE_COMPLETED,
+                List.of(bytes32(BATCH_ID), new Address(STATION)),
+                List.of(
+                        new Uint32(0),
+                        new Address("0x0000000000000000000000000000000000000000"),
+                        bytes32(REPORT_HASH),
+                        new Utf8String("bafy-stage-0")));
+
+        var event = indexer.decode(completed);
+
+        assertThat(event.eventType()).isEqualTo("StageCompleted");
+        assertThat(event.stageId()).isZero();
+        assertThat(event.qaOperator()).isNull();
+    }
+
+    @Test
     void rejectsUnknownEventTopics() {
         Log log = log(null, List.of(), List.of());
 
