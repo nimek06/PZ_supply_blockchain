@@ -42,6 +42,19 @@ public class JpaCommandLeaseRepository implements CommandLeaseRepository {
              WHERE id = :id
             """;
 
+    private static final String EXPIRED_QA_SQL = """
+            SELECT id
+              FROM commands
+             WHERE type = 'STAGE'
+               AND status = 'WAITING_FOR_QA'
+               AND deadline IS NOT NULL
+               AND (lease_until IS NULL OR lease_until <= :now)
+               AND (retry_at IS NULL OR retry_at <= :now)
+             ORDER BY deadline, created_at, id
+             FOR UPDATE SKIP LOCKED
+             LIMIT 1
+            """;
+
     private static final String RELEASE_SQL = """
             UPDATE commands
                SET lease_owner = NULL,
@@ -77,7 +90,32 @@ public class JpaCommandLeaseRepository implements CommandLeaseRepository {
             return Optional.empty();
         }
         UUID id = toUuid(rows.getFirst());
+        return lease(id, leaseOwner, now, leaseDuration);
+    }
 
+    @Override
+    @Transactional
+    public Optional<StageCommand> acquireExpiredQaCandidate(
+            String leaseOwner, Instant now, Duration leaseDuration) {
+        if (leaseOwner == null || leaseOwner.isBlank()) {
+            throw new IllegalArgumentException("leaseOwner is required");
+        }
+        if (now == null || leaseDuration == null || leaseDuration.isZero() || leaseDuration.isNegative()) {
+            throw new IllegalArgumentException("now and a positive leaseDuration are required");
+        }
+
+        @SuppressWarnings("unchecked")
+        List<Object> rows = entityManager.createNativeQuery(EXPIRED_QA_SQL)
+                .setParameter("now", offset(now))
+                .getResultList();
+        if (rows.isEmpty()) {
+            return Optional.empty();
+        }
+        return lease(toUuid(rows.getFirst()), leaseOwner, now, leaseDuration);
+    }
+
+    private Optional<StageCommand> lease(
+            UUID id, String leaseOwner, Instant now, Duration leaseDuration) {
         int updated = entityManager.createNativeQuery(LEASE_SQL)
                 .setParameter("owner", leaseOwner)
                 .setParameter("until", offset(now.plus(leaseDuration)))

@@ -14,6 +14,7 @@ import pl.pz.supplyblockchain.application.ports.CommandSubmissionRepository;
 import pl.pz.supplyblockchain.application.ports.ConfirmedBlockTimeSource;
 import pl.pz.supplyblockchain.application.ports.RelayerChainGateway;
 import pl.pz.supplyblockchain.application.ports.ReportStorage;
+import pl.pz.supplyblockchain.application.ports.RetryCounterRepository;
 import pl.pz.supplyblockchain.application.ports.StationCertificateRepository;
 import pl.pz.supplyblockchain.application.ports.StationCertificateVerifier;
 import pl.pz.supplyblockchain.application.ports.SubmittedRecoveryRepository;
@@ -82,6 +83,7 @@ public class RelayerWorkerConfig {
             RelayerChainGateway chainGateway,
             ConfirmedBlockTimeSource confirmedBlockTime,
             RelayerTransactionSender sender,
+            RetryCounterRepository retryCounter,
             RelayerWorkerProperties workerProperties,
             Clock clock) {
         return new RelayerWorker(
@@ -97,6 +99,7 @@ public class RelayerWorkerConfig {
                 chainGateway,
                 confirmedBlockTime,
                 sender,
+                retryCounter,
                 workerProperties,
                 clock);
     }

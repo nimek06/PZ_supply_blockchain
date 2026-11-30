@@ -32,6 +32,9 @@ class CommandLifecycleIT {
     private CommandLifecycleRepository lifecycle;
 
     @Autowired
+    private pl.pz.supplyblockchain.application.ports.RetryCounterRepository retryCounter;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     @BeforeEach
@@ -199,6 +202,35 @@ class CommandLifecycleIT {
         assertThat(submitted.status()).isEqualTo(CommandStatus.SUBMITTED);
     }
 
+    @Test
+    void forwardTransitionResetsTheRetryCountAndRetryKeepsIt() {
+        UUID id = insert("PINNING", OWNER, NOW.plusSeconds(60));
+        jdbc.update("UPDATE commands SET retry_count = 3 WHERE id = ?", id);
+
+        lifecycle.transition(
+                id, OWNER, CommandStatus.PINNING, CommandStatus.PINNING,
+                null, null, null, NOW.plusSeconds(5), NOW);
+        assertThat(retryCount(id)).isEqualTo(3);
+
+        lifecycle.transition(
+                id, OWNER, CommandStatus.PINNING, CommandStatus.READY_TO_SUBMIT,
+                "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi",
+                null, null, null, NOW);
+        assertThat(retryCount(id)).isZero();
+    }
+
+    @Test
+    void retryCounterIncrementsOnlyWhileTheLeaseIsHeld() {
+        UUID id = insert("PINNING", OWNER, NOW.plusSeconds(60));
+
+        assertThat(retryCounter.increment(id, OWNER, NOW)).isEqualTo(1);
+        assertThat(retryCounter.increment(id, OWNER, NOW)).isEqualTo(2);
+
+        assertThatThrownBy(() -> retryCounter.increment(id, "worker-2", NOW))
+                .isInstanceOf(LeaseLostException.class);
+        assertThat(retryCount(id)).isEqualTo(2);
+    }
+
     private UUID insert(String status, String leaseOwner, Instant leaseUntil) {
         UUID id = UUID.randomUUID();
         jdbc.update("""
@@ -232,6 +264,12 @@ class CommandLifecycleIT {
 
     private long version(UUID id) {
         Long value = jdbc.queryForObject("SELECT version FROM commands WHERE id = ?", Long.class, id);
+        return value == null ? -1 : value;
+    }
+
+    private int retryCount(UUID id) {
+        Integer value = jdbc.queryForObject(
+                "SELECT retry_count FROM commands WHERE id = ?", Integer.class, id);
         return value == null ? -1 : value;
     }
 }

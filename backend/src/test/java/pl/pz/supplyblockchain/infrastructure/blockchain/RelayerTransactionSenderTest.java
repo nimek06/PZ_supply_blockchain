@@ -60,7 +60,7 @@ class RelayerTransactionSenderTest {
                 attempts,
                 new ChainProperties(31337, CONTRACT, "SupplyChain", "1", 3600),
                 new RelayerProperties(30),
-                new RelayerWorkerProperties(true, 2000, 30, 5, 120, "worker-1"),
+                new RelayerWorkerProperties(true, 2000, 30, 5, 5, 120, "worker-1"),
                 credentials);
         when(gateway.pendingNonce(anyString())).thenReturn(BigInteger.valueOf(5));
         when(gateway.maxPriorityFeePerGas()).thenReturn(BigInteger.ONE);
