@@ -60,6 +60,7 @@ supplychain:
       poll-interval-ms: ${RELAYER_WORKER_POLL_INTERVAL_MS:2000}
       lease-seconds: ${RELAYER_WORKER_LEASE_SECONDS:30}
       retry-backoff-seconds: ${RELAYER_WORKER_RETRY_BACKOFF_SECONDS:5}
+      max-retries: ${RELAYER_WORKER_MAX_RETRIES:5}
       gas-margin-percent: ${RELAYER_WORKER_GAS_MARGIN_PERCENT:120}
       lease-owner: ${RELAYER_WORKER_LEASE_OWNER:}
   station:

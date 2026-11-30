@@ -51,6 +51,11 @@ public class JpaCommandLifecycleRepository implements CommandLifecycleRepository
                        ELSE NULL
                    END,
                    retry_at = CAST(:retryAt AS TIMESTAMPTZ),
+                   retry_count = CASE
+                       WHEN CAST(:nextStatus AS VARCHAR) = CAST(:expectedStatus AS VARCHAR)
+                       THEN retry_count
+                       ELSE 0
+                   END,
                    updated_at = :now,
                    version = version + 1
              WHERE id = :id

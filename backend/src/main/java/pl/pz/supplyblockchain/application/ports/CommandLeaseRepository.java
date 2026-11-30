@@ -18,6 +18,13 @@ public interface CommandLeaseRepository {
      */
     Optional<StageCommand> acquireNext(String leaseOwner, Instant now, Duration leaseDuration);
 
+    /**
+     * Claims the QA candidate with the earliest deadline. The caller still has to compare the
+     * confirmed chain time with the deadline, because the chain clock is not available in SQL.
+     */
+    Optional<StageCommand> acquireExpiredQaCandidate(
+            String leaseOwner, Instant now, Duration leaseDuration);
+
     /** Releases a lease held by {@code leaseOwner}. An expired lease is already free. */
     boolean release(UUID commandId, String leaseOwner, Instant now);
 }

@@ -32,6 +32,7 @@ import pl.pz.supplyblockchain.application.ports.LeaseLostException;
 import pl.pz.supplyblockchain.application.ports.RelayerChainGateway;
 import pl.pz.supplyblockchain.application.ports.ReportStorage;
 import pl.pz.supplyblockchain.application.ports.ReportStorageException;
+import pl.pz.supplyblockchain.application.ports.RetryCounterRepository;
 import pl.pz.supplyblockchain.application.ports.StationCertificateRepository;
 import pl.pz.supplyblockchain.application.ports.StationCertificateVerifier;
 import pl.pz.supplyblockchain.application.ports.StoredReport;
@@ -68,9 +69,10 @@ class RelayerWorkerTest {
     private final RelayerChainGateway gateway = mock(RelayerChainGateway.class);
     private final ConfirmedBlockTimeSource confirmedTime = mock(ConfirmedBlockTimeSource.class);
     private final RelayerTransactionSender sender = mock(RelayerTransactionSender.class);
+    private final RetryCounterRepository retryCounter = mock(RetryCounterRepository.class);
     private final FakeLifecycle lifecycle = new FakeLifecycle();
     private final RelayerWorkerProperties properties =
-            new RelayerWorkerProperties(true, 2000, 30, 5, 120, OWNER);
+            new RelayerWorkerProperties(true, 2000, 30, 5, 5, 120, OWNER);
 
     private RelayerWorker worker;
 
@@ -78,12 +80,14 @@ class RelayerWorkerTest {
     void setUp() {
         worker = new RelayerWorker(
                 leases, lifecycle, payloads, commands, recovery, attempts, storage, certificates,
-                verifier, gateway, confirmedTime, sender, properties,
+                verifier, gateway, confirmedTime, sender, retryCounter, properties,
                 Clock.fixed(NOW, ZoneOffset.UTC));
         when(commands.findById(any())).thenAnswer(
                 invocation -> Optional.ofNullable(lifecycle.current(invocation.getArgument(0))));
         when(recovery.claimNext(anyString(), any(), any())).thenReturn(Optional.empty());
         when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.empty());
+        when(leases.acquireExpiredQaCandidate(anyString(), any(), any())).thenReturn(Optional.empty());
+        when(retryCounter.increment(any(), anyString(), any())).thenReturn(1);
         when(certificates.findById(anyString())).thenReturn(
                 Optional.of(new StationCertificate(CERTIFICATE, STATION, "{}", NOW)));
         when(verifier.verifyForReport(anyString(), anyString(), any(Integer.class))).thenReturn(
@@ -379,6 +383,92 @@ class RelayerWorkerTest {
         assertThat(current.status()).isEqualTo(CommandStatus.FAILED);
         assertThat(current.failureCode()).isEqualTo("BATCH_ALREADY_EXISTS");
         verify(sender, never()).send(any(), any(), any(), any());
+    }
+
+    @Test
+    void expiredQaCandidateFailsWithDeadlineExpiredWithoutSending() {
+        StageCommand command = command(CommandType.STAGE, CommandStatus.WAITING_FOR_QA, 2, "bafy", true);
+        lifecycle.put(command);
+        when(leases.acquireExpiredQaCandidate(anyString(), any(), any()))
+                .thenReturn(Optional.of(command));
+        when(confirmedTime.confirmedTimestamp()).thenReturn(1800000601L);
+
+        worker.runOnce();
+
+        assertThat(lifecycle.current(command.id()).status()).isEqualTo(CommandStatus.FAILED);
+        assertThat(lifecycle.current(command.id()).failureCode()).isEqualTo("DEADLINE_EXPIRED");
+        assertThat(lifecycle.current(command.id()).retryAllowedAfter()).isEqualTo(1800000600L);
+        verify(sender, never()).send(any(), any(), any(), any());
+    }
+
+    @Test
+    void unexpiredQaCandidateStaysWaiting() {
+        StageCommand command = command(CommandType.STAGE, CommandStatus.WAITING_FOR_QA, 2, "bafy", true);
+        lifecycle.put(command);
+        when(leases.acquireExpiredQaCandidate(anyString(), any(), any()))
+                .thenReturn(Optional.of(command));
+        when(confirmedTime.confirmedTimestamp()).thenReturn(1800000600L);
+
+        worker.runOnce();
+
+        assertThat(lifecycle.current(command.id()).status()).isEqualTo(CommandStatus.WAITING_FOR_QA);
+        verify(sender, never()).send(any(), any(), any(), any());
+    }
+
+    @Test
+    void exhaustedRetryBudgetFailsTheCommand() {
+        StageCommand command = command(CommandType.STAGE, CommandStatus.READY_TO_SUBMIT, 0, "bafy", true);
+        lifecycle.put(command);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(command));
+        when(payloads.findById(command.id())).thenReturn(Optional.of(payload(command)));
+        when(gateway.getBatch(anyString())).thenThrow(new ChainUnavailableException("down", null));
+        when(retryCounter.increment(any(), anyString(), any())).thenReturn(6);
+
+        worker.runOnce();
+
+        StageCommand current = lifecycle.current(command.id());
+        assertThat(current.status()).isEqualTo(CommandStatus.FAILED);
+        assertThat(current.failureCode()).isEqualTo("RETRY_LIMIT_EXCEEDED");
+        verify(sender, never()).send(any(), any(), any(), any());
+    }
+
+    @Test
+    void submittedRecoveryDoesNotConsumeTheRetryBudget() {
+        StageCommand command = command(CommandType.STAGE, CommandStatus.SUBMITTED, 0, "bafy", true);
+        lifecycle.put(command);
+        TransactionAttempt attempt = attempt(command.id());
+        when(recovery.claimNext(anyString(), any(), any()))
+                .thenReturn(Optional.of(new SubmittedAttempt(command, attempt)));
+        when(gateway.findReceipt(attempt.txHash())).thenThrow(
+                new ChainUnavailableException("down", null));
+
+        worker.runOnce();
+
+        StageCommand current = lifecycle.current(command.id());
+        assertThat(current.status()).isEqualTo(CommandStatus.SUBMITTED);
+        assertThat(current.retryAt()).isEqualTo(NOW.plusSeconds(5));
+        verify(retryCounter, never()).increment(any(), anyString(), any());
+    }
+
+    @Test
+    void expiredQaCandidateDoesNotBlockAnotherReadyCommand() {
+        StageCommand waiting = command(CommandType.STAGE, CommandStatus.WAITING_FOR_QA, 2, "bafy", true);
+        StageCommand ready = command(CommandType.STAGE, CommandStatus.READY_TO_SUBMIT, 0, "bafy", true);
+        lifecycle.put(waiting);
+        lifecycle.put(ready);
+        when(leases.acquireExpiredQaCandidate(anyString(), any(), any()))
+                .thenReturn(Optional.of(waiting));
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(ready));
+        when(payloads.findById(ready.id())).thenReturn(Optional.of(payload(ready)));
+        when(gateway.getBatch(anyString())).thenReturn(new BatchState(true, 0, false));
+        when(confirmedTime.confirmedTimestamp()).thenReturn(1800000601L, 1800000600L);
+
+        worker.runOnce();
+
+        assertThat(lifecycle.current(waiting.id()).status()).isEqualTo(CommandStatus.FAILED);
+        verify(sender).send(
+                org.mockito.ArgumentMatchers.argThat(value -> value.id().equals(ready.id())),
+                eq("0xsig"), eq(OWNER), eq(NOW));
     }
 
     private WorkerCommandPayload payload(StageCommand command) {

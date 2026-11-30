@@ -12,6 +12,7 @@ public record RelayerWorkerProperties(
         @Positive long pollIntervalMs,
         @Positive long leaseSeconds,
         @Positive long retryBackoffSeconds,
+        @Min(1) int maxRetries,
         @Min(100) int gasMarginPercent,
         String leaseOwner) {
 

@@ -20,6 +20,7 @@ import pl.pz.supplyblockchain.application.ports.RelayerChainGateway;
 import pl.pz.supplyblockchain.application.ports.RelayerTransactionException;
 import pl.pz.supplyblockchain.application.ports.ReportStorage;
 import pl.pz.supplyblockchain.application.ports.ReportStorageException;
+import pl.pz.supplyblockchain.application.ports.RetryCounterRepository;
 import pl.pz.supplyblockchain.application.ports.StationCertificateRepository;
 import pl.pz.supplyblockchain.application.ports.StationCertificateVerifier;
 import pl.pz.supplyblockchain.application.ports.StationRegistryException;
@@ -59,6 +60,7 @@ public class RelayerWorker {
     private final RelayerChainGateway chainGateway;
     private final ConfirmedBlockTimeSource confirmedBlockTime;
     private final RelayerTransactionSender sender;
+    private final RetryCounterRepository retryCounter;
     private final RelayerWorkerProperties properties;
     private final java.time.Clock clock;
 
@@ -75,6 +77,7 @@ public class RelayerWorker {
             RelayerChainGateway chainGateway,
             ConfirmedBlockTimeSource confirmedBlockTime,
             RelayerTransactionSender sender,
+            RetryCounterRepository retryCounter,
             RelayerWorkerProperties properties,
             java.time.Clock clock) {
         this.leaseRepository = leaseRepository;
@@ -89,6 +92,7 @@ public class RelayerWorker {
         this.chainGateway = chainGateway;
         this.confirmedBlockTime = confirmedBlockTime;
         this.sender = sender;
+        this.retryCounter = retryCounter;
         this.properties = properties;
         this.clock = clock;
     }
@@ -100,6 +104,11 @@ public class RelayerWorker {
             recoverOne(now);
         } catch (RuntimeException exception) {
             LOG.error("relayer recovery tick failed", exception);
+        }
+        try {
+            expireQaCandidate(now);
+        } catch (RuntimeException exception) {
+            LOG.error("relayer QA expiry tick failed", exception);
         }
         try {
             processOne(now);
@@ -119,6 +128,27 @@ public class RelayerWorker {
             reconcile(claimed.get(), now);
         } catch (LeaseLostException exception) {
             LOG.warn("lease lost while reconciling command {}", command.id());
+        } catch (RuntimeException exception) {
+            handleFailure(command.id(), exception, now);
+        } finally {
+            leaseRepository.release(command.id(), leaseOwner(), now);
+        }
+    }
+
+    private void expireQaCandidate(Instant now) {
+        Optional<StageCommand> claimed =
+                leaseRepository.acquireExpiredQaCandidate(leaseOwner(), now, leaseDuration());
+        if (claimed.isEmpty()) {
+            return;
+        }
+        StageCommand command = claimed.get();
+        try {
+            if (command.deadline() != null
+                    && confirmedBlockTime.confirmedTimestamp() > command.deadline()) {
+                fail(command.id(), "DEADLINE_EXPIRED", now);
+            }
+        } catch (LeaseLostException exception) {
+            LOG.warn("lease lost while expiring QA candidate {}", command.id());
         } catch (RuntimeException exception) {
             handleFailure(command.id(), exception, now);
         } finally {
@@ -338,6 +368,11 @@ public class RelayerWorker {
         if (current == null || !retryableStatus(current.status())) {
             return;
         }
+        if (countsAgainstRetryBudget(current.status())
+                && retryCounter.increment(commandId, leaseOwner(), now) > properties.maxRetries()) {
+            fail(commandId, "RETRY_LIMIT_EXCEEDED", now);
+            return;
+        }
         lifecycleRepository.transition(
                 commandId,
                 leaseOwner(),
@@ -375,8 +410,17 @@ public class RelayerWorker {
 
     private static boolean retryableStatus(CommandStatus status) {
         return status == CommandStatus.PINNING
+                || status == CommandStatus.WAITING_FOR_QA
                 || status == CommandStatus.READY_TO_SUBMIT
                 || status == CommandStatus.SUBMITTED;
+    }
+
+    /**
+     * Only transient failures before a signed attempt may exhaust the retry budget. An unresolved
+     * SUBMITTED transaction and a waiting QA candidate must keep being reconciled.
+     */
+    private static boolean countsAgainstRetryBudget(CommandStatus status) {
+        return status == CommandStatus.PINNING || status == CommandStatus.READY_TO_SUBMIT;
     }
 
     private static boolean needsQaApproval(StageCommand command) {
