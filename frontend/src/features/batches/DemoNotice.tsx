@@ -7,10 +7,10 @@ export function DemoBadge({ source }: { source: DataSource }) {
 
 export function DataSourceToggle({ source, onChange }: { source: DataSource; onChange: (next: DataSource) => void }) {
   return (
-    <label className="inline-flex items-center gap-2 text-xs text-stone-600">
+    <label className="inline-flex items-center gap-2 text-sm text-muted">
       <input
         type="checkbox"
-        className="size-4 accent-stone-900"
+        className="size-4 accent-ink"
         checked={source === 'demo'}
         onChange={(event) => onChange(event.target.checked ? 'demo' : 'api')}
       />

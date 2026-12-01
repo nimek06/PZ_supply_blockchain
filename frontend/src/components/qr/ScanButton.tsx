@@ -17,7 +17,7 @@ export function ScanButton({ onBatch }: { onBatch: (batchNumber: string) => void
   }
   return (
     <div className="w-full">
-      <Suspense fallback={<p className="text-sm text-slate-500">Uruchamiam skaner…</p>}>
+      <Suspense fallback={<p className="text-sm text-muted">Uruchamiam skaner…</p>}>
         <BatchQrScanner
           onBatch={(batchNumber) => {
             setOpen(false)

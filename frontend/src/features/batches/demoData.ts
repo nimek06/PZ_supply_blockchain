@@ -1,5 +1,6 @@
 import { ApiError } from '../../lib/api/client'
-import type { BatchResponse, CommandStatus } from '../../lib/api/types'
+import { keccak256, stringToBytes } from 'viem'
+import type { BatchResponse, CommandStatus, HistoryEntry, HistoryPage } from '../../lib/api/types'
 import { batchIdOf } from '../../lib/blockchain/typedData'
 
 // DANE DEMONSTRACYJNE. Kształt zgodny z OpenAPI, ale nic tu nie pochodzi z blockchaina.
@@ -21,12 +22,14 @@ const BATCHES: Record<string, BatchResponse> = {
   'B-2026-0007': batch('B-2026-0007', 2),
   'B-2026-0008': batch('B-2026-0008', null),
   'B-2026-0009': batch('B-2026-0009', 1, true),
+  'B-2026-0010': batch('B-2026-0010', 0),
 }
 
 export const DEMO_BATCH_NUMBERS = {
   inProgress: 'B-2026-0007',
   completed: 'B-2026-0008',
   stale: 'B-2026-0009',
+  fresh: 'B-2026-0010',
   notFound: 'B-2026-0404',
   networkError: 'B-2026-0503',
 } as const
@@ -101,5 +104,62 @@ export function demoCommand(commandId: string, signal?: AbortSignal): Promise<Co
     const found = DEMO_COMMANDS[commandId]
     if (!found) throw new ApiError('Nie ma takiego polecenia', 404, 'NOT_FOUND', 'demo')
     return found
+  }, signal)
+}
+
+// Historia demo. Etapy zgadzają się z nextStage partii powyżej; B-2026-0007 ma też odrzucenie etapu 1.
+const STATION = '0x70997970c51812dc3a010c7d01b50e0d17dc79c8'
+const QA_OPERATOR = '0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc'
+const STAGE_CODES = ['PREPARATION', 'ASSEMBLY', 'QUALITY_CONTROL', 'PACKAGING'] as const
+
+function demoHash(text: string): string {
+  return keccak256(stringToBytes(text))
+}
+
+function entry(batchNumber: string, stageId: number, outcome: HistoryEntry['outcome'], blockNumber: number, confirmed = true): HistoryEntry {
+  return {
+    stageId,
+    stageCode: STAGE_CODES[stageId]!,
+    outcome,
+    reportHash: demoHash(`${batchNumber}:${stageId}:${blockNumber}:report`),
+    cid: CID,
+    station: STATION,
+    qaOperator: stageId === 2 && outcome === 'COMPLETED' ? QA_OPERATOR : null,
+    txHash: demoHash(`${batchNumber}:${stageId}:${blockNumber}:tx`),
+    blockNumber,
+    txIndex: 0,
+    logIndex: 1,
+    confirmations: confirmed ? 1 : 0,
+    confirmed,
+  }
+}
+
+const HISTORY: Record<string, HistoryEntry[]> = {
+  'B-2026-0007': [entry('B-2026-0007', 0, 'COMPLETED', 10), entry('B-2026-0007', 1, 'REJECTED', 12), entry('B-2026-0007', 1, 'COMPLETED', 15)],
+  'B-2026-0008': [0, 1, 2, 3].map((stageId) => entry('B-2026-0008', stageId, 'COMPLETED', 20 + stageId)),
+  'B-2026-0009': [entry('B-2026-0009', 0, 'COMPLETED', 17, false)],
+  'B-2026-0010': [],
+}
+
+const HISTORY_BY_ID = new Map<string, { batchNumber: string; items: HistoryEntry[] }>(Object.entries(HISTORY).map(([batchNumber, items]) => [batchIdOf(batchNumber), { batchNumber, items }]))
+
+// Małe strony, żeby w demo było widać przycisk kolejnej strony.
+export const DEMO_HISTORY_PAGE = 2
+
+export function demoHistory(batchId: string, cursor: string | null, limit: number, signal?: AbortSignal): Promise<HistoryPage> {
+  return later(() => {
+    const found = HISTORY_BY_ID.get(batchId.toLowerCase())
+    if (!found) throw new ApiError('Nie ma takiej partii', 404, 'NOT_FOUND', 'demo')
+    const offset = cursor === null ? 0 : Number(cursor)
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > found.items.length) {
+      throw new ApiError('Kursor jest nieaktualny', 400, 'CURSOR_STALE', 'demo')
+    }
+    const end = offset + Math.min(limit, DEMO_HISTORY_PAGE)
+    const stale = BATCHES[found.batchNumber]?.projection.stale === true
+    return {
+      items: found.items.slice(offset, end),
+      nextCursor: end < found.items.length ? String(end) : null,
+      projection: stale ? { lastIndexedBlock: 17, requiredConfirmations: 1, stale: true } : freshProjection,
+    }
   }, signal)
 }

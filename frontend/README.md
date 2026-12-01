@@ -131,8 +131,8 @@ W MetaMasku: dodaj sieć (RPC `http://localhost:5173/rpc` albo `http://127.0.0.1
 - Wiadomość SIWE buduje backend z `AUTH_DOMAIN` i `AUTH_URI` (domyślnie `localhost`
   i `http://localhost:5173`). Przy HTTPS albo wejściu z telefonu ustaw je na adres, pod którym
   otwierasz aplikację, inaczej portfel może ostrzec, że domena się nie zgadza.
-- To jest lokalna demonstracja. Aplikacja nie jest wdrożona na Amoy, a pełny paszport
-  (historia, raport z IPFS, sprawdzenie hasha) to tydzień 7.
+- To jest lokalna demonstracja. Aplikacja nie jest wdrożona na Amoy. Paszport pokazuje już
+  historię etapów, a pobranie raportu z IPFS i sprawdzenie hasha to tydzień 7.
 
 Stan sprawdzenia (W3-07, W4-09):
 
@@ -140,6 +140,21 @@ Stan sprawdzenia (W3-07, W4-09):
   idzie z naszego serwera, żadnych zapytań poza `localhost`
 - odmowa kamery, brak kamery i brak HTTPS mają osobne komunikaty (testy z podstawioną kamerą)
 - telefon: jeszcze niesprawdzone
+
+## Paszport i historia etapów
+
+- `/passport/B-RRRR-NNNN` pokazuje partię i jej historię z `GET /batches/{batchId}/history`, bez portfela.
+- Historia to zdarzenia z łańcucha od indexera, nie wyliczenie z `nextStage`. Kolejność jak z backendu.
+- Strony po 20 wpisów, kolejne tylko przez `nextCursor`. Po `CURSOR_STALE` (reorg) jest przycisk
+  wczytania od początku.
+- Jeden przycisk „Odśwież” odświeża partię i historię. Historia jest w backendzie, więc reload jej nie usuwa.
+- CID jest pokazany jako tekst, bez linku do bramki. Bramka działa na tym samym originie co aplikacja,
+  więc podmieniony CID z HTML-em mógłby uruchomić skrypt w aplikacji. Raport pobierzemy i sprawdzimy
+  w tygodniu 7.
+- Nic nie mówi „hash zweryfikowany”, bo przeglądarka go jeszcze nie sprawdza.
+- Dane demo (`?demo=1`): `B-2026-0007` z odrzuceniem i paginacją, `B-2026-0008` ukończona,
+  `B-2026-0009` nieaktualna, `B-2026-0010` bez etapów.
+- Po utworzeniu partii panel operatora po `CONFIRMED` daje link do paszportu tej partii.
 
 ## Wybór bibliotek
 
@@ -149,6 +164,8 @@ Stan sprawdzenia (W3-07, W4-09):
 - Wagmi v3 bez RainbowKit. RainbowKit wymaga Wagmi v2, a Wagmi v2 ciągnie cały stos
   WalletConnect (ok. 660 MB w `node_modules` i znane podatności w zależnościach). Do lokalnego
   Anvila wystarczy portfel w przeglądarce (konektor `injected`, np. MetaMask), bez `projectId`.
+- Fonty Barlow, Barlow Semi Condensed i IBM Plex Mono z paczek `@fontsource`, dołączone do builda.
+  Strona nie pobiera nic z Google Fonts.
 - TypeScript 5.9, bo `openapi-typescript` 7 nie wspiera jeszcze 6.x.
 - Wersje są przypięte dokładnie (`--save-exact`) i mają co najmniej 2 tygodnie od wydania.
 - `npm audit` zgłasza tylko `minimatch` w narzędziach do lintowania (moderate, dev).

@@ -10,7 +10,7 @@ export interface CommandView {
 
 // Tylko CONFIRMED z łańcucha oznacza wykonanie. 202 i SUBMITTED to wciąż oczekiwanie.
 const STATES: Record<CommandState, Omit<CommandView, 'terminal'>> = {
-  ACCEPTED: { label: 'Przyjęte', description: 'Backend zapisał polecenie, jeszcze nic nie trafiło na blockchain', tone: 'pending' },
+  ACCEPTED: { label: 'Przyjęte', description: 'Polecenie zapisane, jeszcze nic nie trafiło na blockchain', tone: 'pending' },
   PINNING: { label: 'Zapis raportu', description: 'Raport jest zapisywany w IPFS', tone: 'pending' },
   WAITING_FOR_QA: { label: 'Czeka na operatora QA', description: 'Kontrola wymaga drugiego podpisu operatora zmiany', tone: 'warning' },
   READY_TO_SUBMIT: { label: 'Gotowe do wysłania', description: 'Czeka w kolejce relayera', tone: 'pending' },
@@ -30,7 +30,7 @@ export function describeCommand(command: Pick<CommandStatus, 'status' | 'outcome
     return {
       ...view,
       label: 'Odrzucone',
-      description: 'Stacja zgłosiła wynik negatywny (StageRejected), partia nie przeszła dalej',
+      description: 'Stacja zgłosiła wynik negatywny, partia nie przeszła dalej',
       tone: 'danger',
     }
   }

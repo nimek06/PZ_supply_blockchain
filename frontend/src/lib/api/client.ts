@@ -55,7 +55,7 @@ export function toApiError(error: unknown): ApiError {
   if (error instanceof AxiosError) {
     const response = error.response
     if (!response) {
-      return new ApiError('Brak połączenia z backendem', null, null, null)
+      return new ApiError('Brak połączenia z serwerem', null, null, null)
     }
     const data: unknown = response.data
     if (isProblem(data)) {

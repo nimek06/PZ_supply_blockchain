@@ -93,6 +93,7 @@ describe('tworzenie partii', () => {
     expect(await screen.findByText('Potwierdzone')).toBeInTheDocument()
     expect(await screen.findByText('Partia B-2026-0042')).toBeInTheDocument()
     expect(screen.getByText(/Czeka na raport stacji: przygotowanie \(etap 0\)/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Otwórz publiczny paszport B-2026-0042' })).toHaveAttribute('href', '/passport/B-2026-0042')
     expect(createBatch).not.toHaveBeenCalled()
   })
 
@@ -118,6 +119,16 @@ describe('tworzenie partii', () => {
     expect(loadIntent(OPERATOR)).toBeNull()
   })
 
+  it('przed potwierdzeniem nie ma linku do paszportu, a długie czekanie ma podpowiedź', async () => {
+    saveIntent(OPERATOR, { idempotencyKey: 'k-3', createdAt: Date.now() - 120_000, commandId: COMMAND_ID, batchNumber: 'B-2026-0042' })
+    getCommand.mockResolvedValue(command({ status: 'SUBMITTED' }))
+    renderWithProviders(<CreateBatchPanel source="api" />, { session: session(['OPERATOR_ROLE']) })
+
+    expect(await screen.findByText('Wysłane')).toBeInTheDocument()
+    expect(screen.getByText(/dłużej niż minutę/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Otwórz publiczny paszport/ })).not.toBeInTheDocument()
+  })
+
   it('nieudane polecenie pokazuje błąd i pozwala zacząć od nowa', async () => {
     saveIntent(OPERATOR, { idempotencyKey: 'k-2', createdAt: 1, commandId: COMMAND_ID })
     getCommand.mockResolvedValue(command({ status: 'FAILED', failureCode: 'RPC_UNAVAILABLE' }))
@@ -125,7 +136,9 @@ describe('tworzenie partii', () => {
 
     expect(await screen.findByText('Nieudane')).toBeInTheDocument()
     expect(screen.getByText('RPC_UNAVAILABLE')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Utwórz kolejną partię' }))
+    expect(screen.getByText('Partia nie powstała')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Otwórz publiczny paszport/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Utwórz nową partię' }))
     expect(screen.getByRole('button', { name: 'Utwórz partię' })).toBeInTheDocument()
   })
 })

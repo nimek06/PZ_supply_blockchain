@@ -9,7 +9,7 @@ const CAMERA_ERRORS: Partial<Record<IScannerError['kind'], string>> = {
   'permission-denied': 'Brak zgody na kamerę. Zezwól na nią w ustawieniach przeglądarki albo wpisz numer ręcznie.',
   'no-camera': 'Nie znaleziono kamery. Wpisz numer partii ręcznie.',
   'in-use': 'Kamera jest zajęta przez inną aplikację.',
-  'insecure-context': 'Kamera działa tylko przez HTTPS. Uruchom aplikację przez npm run dev:https.',
+  'insecure-context': 'Kamera działa tylko przez HTTPS. Wpisz numer partii ręcznie.',
   unsupported: 'Ta przeglądarka nie obsługuje kamery w tym trybie.',
   overconstrained: 'Kamera nie obsługuje wymaganych ustawień obrazu. Spróbuj innej kamery albo wpisz numer ręcznie.',
 }
@@ -39,7 +39,7 @@ export default function BatchQrScanner({ onBatch, onClose }: Props) {
           {cameraError}
         </Alert>
       ) : (
-        <div className="mx-auto w-full max-w-xs overflow-hidden rounded-lg border border-slate-200">
+        <div className="mx-auto w-full max-w-xs overflow-hidden rounded-lg border border-line">
           <Scanner
             onScan={handleScan}
             onError={(error) => setCameraError(CAMERA_ERRORS[error.kind] ?? `Błąd kamery (${error.kind})${error.message ? `: ${error.message}` : ''}`)}

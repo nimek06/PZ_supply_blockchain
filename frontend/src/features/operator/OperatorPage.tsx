@@ -29,8 +29,7 @@ export function OperatorPage() {
     <div className="grid gap-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Panel operatora</h1>
-          <p className="mt-1 text-sm text-stone-600">Tworzenie partii i podgląd ich stanu.</p>
+          <h1 className="text-3xl font-semibold">Panel operatora</h1>
         </div>
         <DataSourceToggle source={source} onChange={setSource} />
       </div>
@@ -45,7 +44,7 @@ export function OperatorPage() {
       <Card title="Status polecenia">
         <form onSubmit={showCommand} className="flex flex-col gap-2 sm:flex-row sm:items-end">
           <label className="flex grow flex-col gap-1 text-sm">
-            ID polecenia (z odpowiedzi 202)
+            ID polecenia
             <input
               value={commandInput}
               onChange={(event) => setCommandInput(event.target.value)}
@@ -57,12 +56,12 @@ export function OperatorPage() {
           </label>
           <Button type="submit">Sprawdź status</Button>
         </form>
-        {commandInvalid && <p className="mt-2 text-xs text-rose-700">ID polecenia to UUID.</p>}
+        {commandInvalid && <p className="mt-2 text-xs text-bad">ID polecenia to UUID.</p>}
       </Card>
       <CommandLookup source={source} commandId={commandId} />
 
       {source === 'demo' && (
-        <details className="text-sm text-stone-600">
+        <details className="text-sm text-muted">
           <summary className="cursor-pointer">Przykłady w danych demo</summary>
           <ul className="mt-2 grid gap-1 pl-4 font-mono text-xs">
             {Object.values(DEMO_BATCH_NUMBERS).map((value) => (
@@ -70,8 +69,8 @@ export function OperatorPage() {
             ))}
             {Object.values(DEMO_COMMANDS).map((command) => (
               <li key={command.commandId}>
-                {command.commandId} · {command.status}
-                {command.outcome ? ` · ${command.outcome}` : ''}
+                {command.commandId}, {command.status}
+                {command.outcome ? `, ${command.outcome}` : ''}
               </li>
             ))}
           </ul>

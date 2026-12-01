@@ -7,7 +7,7 @@ export function BatchQrCode({ batchNumber, appOrigin }: { batchNumber: string; a
   return (
     <figure className="flex flex-col items-center gap-2">
       <QRCodeSVG value={url} size={136} marginSize={2} title={`Kod QR paszportu ${batchNumber}`} />
-      <figcaption className="text-center text-xs break-all text-slate-500">{url}</figcaption>
+      <figcaption className="text-center text-xs break-all text-muted">{url}</figcaption>
     </figure>
   )
 }

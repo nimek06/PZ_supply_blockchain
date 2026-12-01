@@ -1,20 +1,23 @@
-import { useQuery, useQueryClient, type Query } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient, type Query } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { getBatchByNumber } from '../../lib/api/batchesApi'
+import { getBatchByNumber, getBatchHistory } from '../../lib/api/batchesApi'
 import { ApiError } from '../../lib/api/client'
 import { getCommand } from '../../lib/api/commandsApi'
 import type { CommandStatus } from '../../lib/api/types'
 import { config } from '../../lib/config'
 import { isTerminal } from './commandPresentation'
 import type { DataSource } from './dataSource'
-import { demoBatchByNumber, demoCommand } from './demoData'
+import { demoBatchByNumber, demoCommand, demoHistory } from './demoData'
 
 export const COMMAND_POLL_MS = 2_000
+export const HISTORY_PAGE_SIZE = 20
 
 // Klucze zawierają źródło i sieć, żeby dane demo i dane z innej sieci nigdy się nie mieszały.
 export const batchKeys = {
   all: ['batch'] as const,
   byNumber: (source: DataSource, batchNumber: string) => ['batch', source, config.chainId, 'number', batchNumber] as const,
+  // też pod 'batch', więc odświeżenie partii po potwierdzeniu polecenia odświeża i historię
+  history: (source: DataSource, batchId: string) => ['batch', source, config.chainId, 'history', batchId] as const,
 }
 
 export const commandKeys = {
@@ -28,6 +31,25 @@ export function useBatchByNumber(source: DataSource, batchNumber: string | null)
       source === 'demo' ? demoBatchByNumber(batchNumber!, signal) : getBatchByNumber(batchNumber!, signal),
     enabled: batchNumber !== null,
   })
+}
+
+/** Historia etapów z API, strona po stronie. Kolejne strony tylko przez nextCursor z backendu. */
+export function useBatchHistory(source: DataSource, batchId: string | null) {
+  return useInfiniteQuery({
+    queryKey: batchKeys.history(source, batchId ?? ''),
+    queryFn: ({ pageParam, signal }) =>
+      source === 'demo'
+        ? demoHistory(batchId!, pageParam, HISTORY_PAGE_SIZE, signal)
+        : getBatchHistory(batchId!, { cursor: pageParam, limit: HISTORY_PAGE_SIZE, signal }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
+    enabled: batchId !== null,
+  })
+}
+
+/** Po reorgu backend odrzuca stary kursor. Wtedy trzeba wczytać historię od początku. */
+export function isCursorStale(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'CURSOR_STALE'
 }
 
 /** Odpytuje co 2 s, aż polecenie skończy się CONFIRMED albo FAILED. Trwały błąd (401, 404) też kończy polling. */

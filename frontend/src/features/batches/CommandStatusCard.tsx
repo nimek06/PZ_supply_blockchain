@@ -22,7 +22,7 @@ export function CommandStatusCard({ command, source }: { command: CommandStatus;
       }
     >
       <p className="text-sm">{view.description}</p>
-      {!view.terminal && <p className="mt-1 text-xs text-stone-500">Status odświeża się automatycznie.</p>}
+      {!view.terminal && <p className="mt-1 text-sm text-muted">Status odświeża się automatycznie.</p>}
       <div className="mt-4">
         <Fields>
           {command.batchNumber && <Field label="Partia">{command.batchNumber}</Field>}

@@ -12,26 +12,25 @@ function stepState(batch: Pick<BatchResponse, 'completed' | 'nextStage'>, stageI
 
 const LABELS: Record<StepState, string> = { done: 'potwierdzony', next: 'następny', todo: 'oczekuje' }
 
-// Postęp partii z projekcji backendu. "Potwierdzony" tylko dla etapów przed nextStage.
+const BARS: Record<StepState, string> = {
+  done: 'bg-ink',
+  next: 'bg-signal',
+  todo: 'bg-line',
+}
+
+// Trasa partii przez cztery stacje, z projekcji backendu. "Potwierdzony" tylko dla etapów przed nextStage.
 export function StageProgress({ batch }: { batch: Pick<BatchResponse, 'completed' | 'nextStage'> }) {
   return (
-    <ol className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-stone-200 bg-stone-200 sm:grid-cols-4" aria-label="Etapy partii">
+    <ol className="grid grid-cols-2 gap-x-1.5 gap-y-4 sm:grid-cols-4" aria-label="Etapy partii">
       {STAGES.map((stage) => {
         const state = stepState(batch, stage.id)
         return (
-          <li key={stage.id} className={`px-3 py-2.5 ${state === 'next' ? 'bg-stone-50' : 'bg-white'}`} aria-current={state === 'next' ? 'step' : undefined}>
-            <span className="flex items-center gap-2 text-sm font-medium">
-              <span
-                aria-hidden
-                className={`flex size-5 items-center justify-center rounded-full text-[11px] ${
-                  state === 'done' ? 'bg-stone-900 text-white' : state === 'next' ? 'border-2 border-stone-900' : 'border border-stone-300 text-stone-400'
-                }`}
-              >
-                {state === 'done' ? '✓' : stage.id}
-              </span>
+          <li key={stage.id} aria-current={state === 'next' ? 'step' : undefined} className="min-w-0">
+            <span aria-hidden className={`block h-2.5 rounded-sm ${BARS[state]}`} />
+            <span className={`mt-2 block text-sm leading-tight font-medium sm:text-[15px] ${state === 'todo' ? 'text-muted' : ''}`}>
               {stage.name}
             </span>
-            <span className="mt-0.5 block pl-7 text-xs text-stone-500">{LABELS[state]}</span>
+            <span className="mt-0.5 block text-xs text-muted sm:text-[13px]">{LABELS[state]}</span>
           </li>
         )
       })}

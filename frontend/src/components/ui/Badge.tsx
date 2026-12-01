@@ -1,20 +1,15 @@
 import type { ReactNode } from 'react'
 import type { Tone } from './tone'
 
-const DOTS: Record<Tone, string> = {
-  neutral: 'bg-stone-400',
-  pending: 'bg-sky-500',
-  success: 'bg-emerald-600',
-  warning: 'bg-amber-500',
-  danger: 'bg-rose-600',
+const STYLES: Record<Tone, string> = {
+  neutral: 'bg-ink/8 text-ink',
+  pending: 'bg-wait/12 text-wait',
+  success: 'bg-ok/12 text-ok',
+  warning: 'bg-signal/35 text-ink',
+  danger: 'bg-bad/12 text-bad',
 }
 
-// Status zawsze ma tekst, kropka w kolorze tylko go wzmacnia.
+// Status zawsze jest tekstem, kolor tylko go wzmacnia.
 export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-2 py-0.5 text-xs font-medium text-stone-700">
-      <span aria-hidden className={`size-1.5 rounded-full ${DOTS[tone]}`} />
-      {children}
-    </span>
-  )
+  return <span className={`inline-flex items-center rounded px-2 py-0.5 text-[13px] font-medium ${STYLES[tone]}`}>{children}</span>
 }
