@@ -375,3 +375,65 @@ def test_negative_step_that_is_accepted_is_rejected() -> None:
     runner = runner_with_api(scenario_repeating_completed_stage(), api)
     with pytest.raises(RunnerError, match="przyjął zgłoszenie"):
         runner.run()
+
+
+def scenario_single_stage(stage_id: int, expected_next: int) -> Scenario:
+    """Scenariusz samodzielnego kroku (`startStage=stage_id`) dla partii z GUI."""
+    return Scenario(
+        **{
+            "scenarioVersion": 1,
+            "name": f"stage-{stage_id}",
+            "batchNumber": "B-2026-0007",
+            "station": {"reference": "ST-001"},
+            "seed": 1,
+            "startStage": stage_id,
+            "steps": [
+                {"stageId": stage_id, "expect": {"httpStatus": 202, "nextStage": expected_next}}
+            ],
+        }
+    )
+
+
+def test_standalone_stage_checks_state_then_confirms() -> None:
+    """Etap 1: precheck nextStage=1, po potwierdzeniu nextStage=2; bez prechecku nie ma POST."""
+    api, state = projection_api([projection_response(1), projection_response(2)])
+    runner = runner_with_api(scenario_single_stage(1, 2), api)
+    result = runner.run()
+    assert result.steps[0].next_stage == 2
+    assert state == {"posts": 1, "gets": 2}
+
+
+def test_standalone_stage_waits_for_state_before_submitting() -> None:
+    """404 z projekcji (indexer nie widzi partii) nie blokuje: czekamy na nextStage=1."""
+    api, state = projection_api(
+        [httpx.Response(404), projection_response(1), projection_response(2)]
+    )
+    runner = runner_with_api(scenario_single_stage(1, 2), api)
+    result = runner.run()
+    assert result.steps[0].next_stage == 2
+    assert state["posts"] == 1
+
+
+def test_standalone_stage_with_wrong_state_is_not_submitted() -> None:
+    """Partia nadal na etapie 0: etap 1 nie jest wysyłany, runner kończy błędem."""
+    api, state = projection_api([projection_response(0)])
+    runner = runner_with_api(scenario_single_stage(1, 2), api, poll_attempts=2)
+    with pytest.raises(RunnerError, match="nie pozwala na etap 1"):
+        runner.run()
+    assert state["posts"] == 0
+
+
+def test_standalone_stage_on_completed_batch_is_rejected() -> None:
+    api, _ = projection_api([projection_response(0, completed=True)])
+    runner = runner_with_api(scenario_single_stage(1, 2), api)
+    with pytest.raises(RunnerError, match="zakończona"):
+        runner.run()
+
+
+def test_full_scenario_does_not_precheck_state() -> None:
+    """Pełny scenariusz (startStage=0) startuje od nowej partii i nie robi prechecku."""
+    api, state = projection_api([projection_response(0), projection_response(1)])
+    runner = runner_with_api(scenario_with_next_stage(1), api)
+    result = runner.run()
+    assert result.steps[0].next_stage == 1
+    assert state == {"posts": 1, "gets": 2}

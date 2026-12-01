@@ -91,6 +91,31 @@ def test_dry_run_without_certificate_is_a_usage_error(
     assert code == EXIT_USAGE
 
 
+def test_dry_run_of_single_stage_scenario_with_batch_override(
+    station_files: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    key_path, cert_path = station_files
+    code = main(
+        [
+            "--scenario",
+            str(default_scenarios_directory() / "ebike-stage-1.yaml"),
+            "--batch-number",
+            "B-2026-0100",
+            "--dry-run",
+            "--station-key",
+            str(key_path),
+            "--certificate",
+            str(cert_path),
+            "--verifying-contract",
+            VECTOR_CONTRACT,
+        ]
+    )
+    out = capsys.readouterr().out
+    assert code == EXIT_OK
+    assert "etap 1" in out
+    assert "B-2026-0100" in out
+
+
 def test_missing_scenario_file_is_reported(
     station_files: tuple[Path, Path], tmp_path: Path
 ) -> None:

@@ -40,3 +40,31 @@ Zmienne: `BACKEND_URL`, `RPC_URL`, `CHAIN_ID`, `VERIFYING_CONTRACT`, `STATION_KE
 `CERTIFICATE`, `SCENARIO`, a dla `create-batch.sh`: `OPERATOR_PRIVATE_KEY` /
 `OPERATOR_KEY_ENV` i opcjonalnie `IDEMPOTENCY_KEY`. Klucze zostają poza repozytorium;
 skrypty nie wypisują kluczy.
+
+## Pokaz jedną komendą (tydzień 5)
+
+- `demo-local.sh` — **bez parametrów** robi cały pokaz w konsoli: stos (Postgres/Anvil/Kubo),
+  kontrakt i role, backend z workerem/relayerem i indexerem, stacja (świeży certyfikat),
+  utworzenie partii (operator), zgłoszenie etapu 0 i etapu 1, a na końcu stan partii i
+  historia z API. Sam ustawia klucz/certyfikat stacji, `verifyingContract` i adresy.
+  ```bash
+  simulator/scripts/demo-local.sh            # pełny pokaz (etapy 0 i 1)
+  simulator/scripts/demo-local.sh --stage 0  # tylko etap 0
+  ```
+  Startuje od zera — resetuje lokalny Anvil i bazy E2E. Wymaga `.env` w
+  `infrastructure/local/` (raz: `cp .env.example .env`), Dockera, JDK 21 i venv symulatora.
+
+## Krok pojedynczego etapu (tydzień 5)
+
+- `run-stage.sh` — zgłasza **jeden** etap (0 albo 1) dla partii utworzonej wcześniej
+  (numer z GUI) i **nie tworzy partii**: `--stage 0|1 --batch-number B-RRRR-NNNN`.
+  Wybiera scenariusz `scenarios/ebike-stage-<etap>.yaml` (dla etapu 1 runner przed
+  zgłoszeniem sprawdza `nextStage=1`, a po potwierdzeniu czeka na `nextStage=2`).
+  `--dry-run` sprawdza konfigurację i plan bez sieci. Wymaga backendu z włączonym
+  workerem/relayerem i indexerem; bez workera użyj `--dry-run` albo `run-local-e2e.sh`.
+  To komenda do użycia w trakcie pokazu, gdy partia powstała w GUI.
+
+Zmienne: `BACKEND_URL`, `RPC_URL`, `CHAIN_ID`, `VERIFYING_CONTRACT`, `STATION_KEY`,
+`CERTIFICATE`, `WAIT_ATTEMPTS`, `WAIT_INTERVAL`. Klucz i certyfikat stacji zostają poza
+repozytorium; skrypt nie wypisuje klucza. Certyfikat musi mieć aktualne `issuedAt`
+(statyczne fixture'y z `issuedAt=1800000000` są „z przyszłości” i backend je odrzuca).

@@ -159,6 +159,13 @@ class Runner:
                 results.append(self._expect_rejection(step, batch_id, submission, report))
                 continue
 
+            # Samodzielny krok (`startStage > 0`, np. etap 1 partii z GUI): zanim
+            # wyślemy zgłoszenie, sprawdzamy, że partia oczekuje właśnie tego etapu.
+            # Bez tego pomylony numer partii albo zła kolejność kończyłyby się
+            # błędem backendu, a nie jasnym komunikatem runnera.
+            if self._scenario.startStage > 0 and step.stageId == self._scenario.startStage:
+                self._require_batch_at_stage(batch_id, step.stageId)
+
             accepted = self._api.submit_stage(batch_id, submission)
             if step.expect.outcome is None:
                 self._check_accept_only(step, report.qaPassed)
@@ -259,6 +266,37 @@ class Runner:
         raise RunnerError(
             f"etap {step.stageId}: oczekiwano odrzucenia HTTP {expected_status}, "
             "a backend przyjął zgłoszenie"
+        )
+
+    def _require_batch_at_stage(self, batch_id: str, expected: int) -> None:
+        """Sprawdza przed zgłoszeniem, że partia oczekuje właśnie tego etapu.
+
+        Używane dla samodzielnego kroku (`startStage > 0`, np. etap 1 partii
+        utworzonej w GUI). Czytamy publiczną projekcję (`GET /batches/{id}`),
+        więc `404` (indexer nie widzi jeszcze partii) i `stale` nie zatrzymują
+        pętli - czekamy do limitu prób. Gdy partia jest zakończona albo jej
+        `nextStage` nie zgadza się z etapem kroku, kończymy `RunnerError` z
+        jasnym komunikatem zamiast wysyłać zgłoszenie, które backend i tak odrzuci.
+        """
+        last_seen: int | None = None
+        for _ in range(self._poll_attempts):
+            try:
+                batch = self._api.get_batch_projection(batch_id)
+            except ApiError as exc:
+                if exc.status != 404:
+                    raise
+            else:
+                if batch.completed:
+                    raise RunnerError(
+                        f"partia {batch_id} jest zakończona, nie można zgłosić etapu {expected}"
+                    )
+                last_seen = batch.nextStage
+                if batch.nextStage == expected:
+                    return
+            self._sleep(self._poll_interval)
+        raise RunnerError(
+            f"stan partii nie pozwala na etap {expected} "
+            f"(ostatni nextStage={last_seen}); sprawdź numer partii i kolejność etapów"
         )
 
     def _await_next_stage(self, batch_id: str, expected: int) -> int:

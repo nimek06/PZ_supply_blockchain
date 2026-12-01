@@ -5,9 +5,13 @@ wynik negatywny) i oczekiwany wynik każdego kroku. Pliki są danymi - bez klucz
 bez adresów stacji i bez wykonywalnego kodu (`scenarios/README.md`). Adres
 backendu, RPC, klucz stacji i certyfikat pochodzą z konfiguracji/CLI.
 
-Reguły: `stageId` bez przeskakiwania i bez powtórzeń (kolejne 0,1,...),
+Reguły: `stageId` bez przeskakiwania i bez powtórzeń (kolejne od `startStage`),
 `batchNumber` w formacie `B-RRRR-NNNN`, seed nieujemny. `qaPassed=false` zgodny
 z profilem to oczekiwany `outcome=REJECTED` (202), nie błąd scenariusza.
+
+`startStage` (domyślnie `0`) pozwala opisać pojedynczy, samodzielny krok dla partii
+utworzonej wcześniej: `0` to pełny przebieg od nowej partii, `> 0` to np. zgłoszenie
+etapu 1 partii z potwierdzonym etapem 0 (numer partii podaje `--batch-number`).
 """
 
 from __future__ import annotations
@@ -70,24 +74,34 @@ class Scenario(StrictModel):
     batchNumber: BatchNumber
     station: StationReference
     seed: SafeInt
+    #: Etap, od którego zaczynają się kroki dodatnie. `0` (domyślnie) opisuje
+    #: pełny przebieg od nowej partii; wartość `> 0` opisuje pojedynczy,
+    #: samodzielny krok dla partii utworzonej wcześniej (np. numer z GUI) -
+    #: runner wtedy sprawdza, że stan partii pozwala na ten etap.
+    startStage: StageId = 0
     steps: Annotated[list[ScenarioStep], Field(min_length=1)]
 
     @model_validator(mode="after")
     def _stages_are_sequential(self) -> Scenario:
-        """Etapy dodatnie (oczekujące `202`) muszą iść kolejno od 0.
+        """Etapy dodatnie (oczekujące `202`) muszą iść kolejno od `startStage`.
+
+        Pełny scenariusz (`startStage=0`) zachowuje wymóg startu od etapu 0, więc
+        nie osłabiamy walidacji przebiegu partii. Scenariusz samodzielnego kroku
+        (`startStage>0`) może zaczynać od tego etapu - właśnie dla zgłoszenia
+        etapu 1 partii, która ma już potwierdzony etap 0.
 
         Kroki negatywne (`expect.httpStatus != 202`) mogą wskazywać dowolny etap -
         właśnie po to istnieją: sprawdzają np. powtórne zgłoszenie już ukończonego
         etapu (`409 STAGE_ALREADY_COMPLETED`). Nie przesuwają licznika.
         """
-        expected = 0
+        expected = self.startStage
         for step in self.steps:
             if step.expect.httpStatus != 202:
                 continue
             if step.stageId != expected:
                 raise ValueError(
-                    f"etapy dodatnie muszą być kolejne od 0; oczekiwano {expected}, "
-                    f"jest {step.stageId}"
+                    f"etapy dodatnie muszą być kolejne od {self.startStage}; "
+                    f"oczekiwano {expected}, jest {step.stageId}"
                 )
             expected += 1
         return self
