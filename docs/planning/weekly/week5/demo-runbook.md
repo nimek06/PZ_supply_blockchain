@@ -36,6 +36,17 @@ Portfel tylko podpisuje (SIWE); transakcje wysyła relayer w backendzie.
 
 ## 1. Uruchomienie usług i backendu
 
+**Najprościej (jedna komenda, bez parametrów):**
+
+```bash
+# raz: cp infrastructure/local/.env.example infrastructure/local/.env
+simulator/scripts/demo-local.sh
+```
+
+`demo-local.sh` wykonuje kroki 1-6 tej instrukcji (bez GUI): stos, kontrakt, backend,
+stacja, utworzenie partii, etap 0 i etap 1, stan i historia. Poniżej wariant ręczny,
+gdy chcesz sterować każdym krokiem osobno.
+
 ```bash
 # raz: przygotuj .env (hasło i ewentualnie port Postgresa)
 cp infrastructure/local/.env.example infrastructure/local/.env

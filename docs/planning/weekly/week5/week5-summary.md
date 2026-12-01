@@ -35,6 +35,9 @@ nie oznaczamy jako zaliczonych. Plan: [week5-plan](../week5-plan.md); role:
 - Skrypt `simulator/scripts/run-stage.sh --stage 0|1 --batch-number B-RRRR-NNNN`
   (nie tworzy partii, `--dry-run`, health backendu + `chain-id`). Sekcje w
   `scenarios/README.md`, `scripts/README.md` i `docs/guides/development.md`.
+- Skrypt pokazowy `simulator/scripts/demo-local.sh`: **cały pokaz w konsoli jedną
+  komendą** (stos → kontrakt/role → backend → stacja → partia → etapy 0 i 1 → historia),
+  bez parametrów; przetestowany od zera (partia `B-2026-0001`, `nextStage=2`).
 - Testy: `pytest` = **412 passed, 1 skipped** (było 399+1; +13: `test_scenario.py`,
   `test_runner.py`, `test_cli_scenario.py`). Smoke: `run-stage.sh --dry-run` dla etapów
   0 i 1 ze świeżym kluczem/certyfikatem — OK (poprawny `batchId`, certyfikat ważny).

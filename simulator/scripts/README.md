@@ -41,6 +41,19 @@ Zmienne: `BACKEND_URL`, `RPC_URL`, `CHAIN_ID`, `VERIFYING_CONTRACT`, `STATION_KE
 `OPERATOR_KEY_ENV` i opcjonalnie `IDEMPOTENCY_KEY`. Klucze zostają poza repozytorium;
 skrypty nie wypisują kluczy.
 
+## Pokaz jedną komendą (tydzień 5)
+
+- `demo-local.sh` — **bez parametrów** robi cały pokaz w konsoli: stos (Postgres/Anvil/Kubo),
+  kontrakt i role, backend z workerem/relayerem i indexerem, stacja (świeży certyfikat),
+  utworzenie partii (operator), zgłoszenie etapu 0 i etapu 1, a na końcu stan partii i
+  historia z API. Sam ustawia klucz/certyfikat stacji, `verifyingContract` i adresy.
+  ```bash
+  simulator/scripts/demo-local.sh            # pełny pokaz (etapy 0 i 1)
+  simulator/scripts/demo-local.sh --stage 0  # tylko etap 0
+  ```
+  Startuje od zera — resetuje lokalny Anvil i bazy E2E. Wymaga `.env` w
+  `infrastructure/local/` (raz: `cp .env.example .env`), Dockera, JDK 21 i venv symulatora.
+
 ## Krok pojedynczego etapu (tydzień 5)
 
 - `run-stage.sh` — zgłasza **jeden** etap (0 albo 1) dla partii utworzonej wcześniej
