@@ -1,20 +1,22 @@
-import { NavLink, Outlet } from 'react-router'
+import { NavLink, Outlet, useLocation } from 'react-router'
 import { WalletPanel } from './WalletPanel'
 
 const linkClass = ({ isActive }: { isActive: boolean }) =>
-  `relative py-1 text-[15px] font-medium after:absolute after:inset-x-0 after:-bottom-px after:h-[3px] after:rounded-full ${
-    isActive ? 'text-ink after:bg-signal' : 'text-muted hover:text-ink after:bg-transparent'
-  }`
+  `py-1 text-[15px] ${isActive ? 'font-bold text-ink' : 'font-medium text-muted hover:text-ink'}`
 
 export function Layout() {
+  const { pathname } = useLocation()
   return (
-    <div className="min-h-dvh">
-      <header className="border-b border-line bg-panel">
-        <div className="mx-auto flex max-w-4xl flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <nav className="flex flex-wrap items-center gap-x-6 gap-y-2" aria-label="Główna nawigacja">
-            <NavLink to="/" end className="flex items-center gap-2.5 font-display text-lg font-semibold max-sm:w-full">
-              <img src="/favicon.svg" alt="" className="size-7" />
+    <div className="flex min-h-dvh flex-col">
+      <header className="border-b-4 border-ink bg-panel">
+        <div className="mx-auto flex max-w-5xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <nav className="flex flex-wrap items-center gap-x-7 gap-y-2" aria-label="Główna nawigacja">
+            <NavLink to="/" end className="flex items-center gap-2.5 text-lg font-extrabold tracking-tight max-sm:w-full">
+              <img src="/favicon.svg" alt="" className="size-8" />
               Łańcuch dostaw e-bike
+            </NavLink>
+            <NavLink to="/" end className={({ isActive }) => linkClass({ isActive: isActive || pathname.startsWith('/passport') })}>
+              Paszport
             </NavLink>
             <NavLink to="/operator" className={linkClass}>
               Operator
@@ -26,7 +28,7 @@ export function Layout() {
           <WalletPanel />
         </div>
       </header>
-      <main className="mx-auto max-w-4xl px-4 py-8 sm:py-10">
+      <main className="grow">
         <Outlet />
       </main>
     </div>

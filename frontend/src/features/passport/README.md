@@ -2,17 +2,11 @@
 
 **Język:** TypeScript/TSX.
 
-Plan: `PassportPage.tsx`, `ReportDetails.tsx`, `reportIntegrity.ts`.
-Jest już `PassportPage.tsx` z historią etapów (`BatchHistory` z `features/batches`); reszta w tygodniu 6.
-Użytkownik wchodzi bez portfela przez numer partii (`B-RRRR-NNNN`) lub QR.
-Pokaż podsumowanie, potwierdzoną historię (także etapy odrzucone: `StageRejected`), link IPFS (CIDv0/CIDv1) i explorer danej sieci.
+- `PassportPage.tsx`: partia i historia (`BatchHistory` z `features/batches`), bez portfela, przez numer albo QR
+- `ReportIntegrity.tsx` i `useReportIntegrity.ts`: wynik sprawdzenia raportu pod każdym wpisem
+- sama logika sprawdzenia jest w `lib/integrity/reportIntegrity.ts`, żeby korzystał z niej też panel QA
 
-Przy odczycie JSON waliduj schemat, kanonizuj według wspólnego protokołu
-i porównaj Keccak reportHash z potwierdzonym eventem/projekcją.
-Oznaczenie pełnej weryfikacji on-chain wymaga odczytu właściwego kontraktu
-lub jawnego opisania, że UI ufa projekcji backendu.
-
-CID/raport nie są HTML do bezpośredniego renderowania.
-Obsłuż 404 partii, timeout gateway, invalid JSON i niezgodny hash.
-Nie pokazuj wewnętrznych poleceń, surowych podpisów czy danych administracyjnych.
-Testy wykorzystują zarówno prawidłowy, jak i podmieniony raport.
+Wynik jest jeden z trzech: zgodny, niezgodny albo brak możliwości weryfikacji. Nic nie daje domyślnego sukcesu.
+Raport to dane, nie HTML: tylko tekst i tabela pomiarów, bez linku do bramki.
+Porównujemy z danymi zdarzenia z historii serwera; przeglądarka nie czyta logów z węzła sama.
+Nie pokazujemy wewnętrznych poleceń, podpisów ani kandydatów `WAITING_FOR_QA`.

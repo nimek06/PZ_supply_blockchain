@@ -39,7 +39,7 @@ export default function BatchQrScanner({ onBatch, onClose }: Props) {
           {cameraError}
         </Alert>
       ) : (
-        <div className="mx-auto w-full max-w-xs overflow-hidden rounded-lg border border-line">
+        <div className="mx-auto w-full max-w-xs overflow-hidden border border-ink">
           <Scanner
             onScan={handleScan}
             onError={(error) => setCameraError(CAMERA_ERRORS[error.kind] ?? `Błąd kamery (${error.kind})${error.message ? `: ${error.message}` : ''}`)}

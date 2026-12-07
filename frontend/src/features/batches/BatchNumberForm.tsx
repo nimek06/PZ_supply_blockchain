@@ -3,11 +3,19 @@ import { ScanButton } from '../../components/qr/ScanButton'
 import { Button } from '../../components/ui/Button'
 import { normalizeBatchNumber } from './stages'
 
+interface Props {
+  submitLabel: string
+  onBatch: (batchNumber: string) => void
+  /** dark: duża wersja na ciemny pas strony głównej. */
+  tone?: 'light' | 'dark'
+}
+
 // Numer partii wpisany ręcznie albo zeskanowany z QR. Do rodzica trafia tylko poprawny numer.
-export function BatchNumberForm({ submitLabel, onBatch }: { submitLabel: string; onBatch: (batchNumber: string) => void }) {
+export function BatchNumberForm({ submitLabel, onBatch, tone = 'light' }: Props) {
   const id = useId()
   const [value, setValue] = useState('')
   const [invalid, setInvalid] = useState(false)
+  const dark = tone === 'dark'
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -19,7 +27,7 @@ export function BatchNumberForm({ submitLabel, onBatch }: { submitLabel: string;
   return (
     <div className="grid gap-3">
       <form onSubmit={submit} className="flex flex-col gap-2 sm:flex-row sm:items-end">
-        <label htmlFor={id} className="flex grow flex-col gap-1 text-sm">
+        <label htmlFor={id} className={`flex grow flex-col gap-1.5 text-sm font-semibold ${dark ? 'text-panel' : ''}`}>
           Numer partii
           <input
             id={id}
@@ -32,15 +40,18 @@ export function BatchNumberForm({ submitLabel, onBatch }: { submitLabel: string;
             autoComplete="off"
             aria-invalid={invalid}
             aria-describedby={`${id}-hint`}
-            className="font-mono"
+            className={`font-mono ${dark ? '!h-14 !border-panel text-lg text-ink' : ''}`}
           />
         </label>
-        <Button type="submit">{submitLabel}</Button>
+        <Button type="submit" className={dark ? '!h-14 sm:min-w-40' : ''}>
+          {submitLabel}
+        </Button>
       </form>
-      <p id={`${id}-hint`} className={`text-xs ${invalid ? 'text-bad' : 'text-muted'}`}>
+      <p id={`${id}-hint`} className={`text-sm ${invalid ? (dark ? 'font-semibold text-[#ff8a7a]' : 'text-bad') : dark ? 'text-panel/60' : 'text-muted'}`}>
         {invalid ? 'Numer partii ma format B-RRRR-NNNN.' : 'Format B-RRRR-NNNN, np. B-2026-0001.'}
       </p>
       <ScanButton
+        variant={dark ? 'inverse' : 'secondary'}
         onBatch={(batchNumber) => {
           setValue(batchNumber)
           setInvalid(false)

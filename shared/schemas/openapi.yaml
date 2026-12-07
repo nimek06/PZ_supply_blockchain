@@ -744,6 +744,11 @@ components:
           description: '`null` (adres zerowy w zdarzeniu) dla etapów bez bramki i dla REJECTED'
         txHash: { $ref: '#/components/schemas/Bytes32' }
         blockNumber: { type: integer, minimum: 0 }
+        blockTimestamp:
+          oneOf:
+            - $ref: '#/components/schemas/UnixSeconds'
+            - type: 'null'
+          description: Czas bloku zdarzenia (W6-01). Pole opcjonalne, dopóki indexer go nie zapisuje
         txIndex: { type: integer, minimum: 0 }
         logIndex: { type: integer, minimum: 0 }
         confirmations: { type: integer, minimum: 0 }

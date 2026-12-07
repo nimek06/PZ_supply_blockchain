@@ -2,7 +2,9 @@
 
 ## Wymagania
 
-- Git; JDK 21; Foundry (`forge`, `cast`, `anvil`) - zainstaluj przez `foundryup`.
+Pełna lista z instalacją: [REQUIREMENTS.md](../../REQUIREMENTS.md), sprawdzenie: `infrastructure/local/check-requirements.sh`.
+
+- Git; JDK 21 z `javac` (sam JRE nie wystarczy); Foundry (`forge`, `cast`, `anvil`) - zainstaluj przez `foundryup`.
 - Wspierana wersja Node.js zgodna z wybraną wersją Vite, npm (sprawdź, czy Twoja
   wersja Node jest wspierana przez Vite).
 - Python 3.11+ w venv (suita testów symulatora, w tym `eth-account`, przechodzi na 3.12, 3.13 i 3.14);

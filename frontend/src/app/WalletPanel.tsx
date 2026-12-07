@@ -31,7 +31,7 @@ export function WalletPanel() {
   if (!isConnected || !address) {
     return (
       <div className="flex flex-col items-start gap-1 sm:items-end">
-        <Button variant="secondary" onClick={() => injected && connect.mutate({ connector: injected })} disabled={!injected || connect.isPending}>
+        <Button variant="secondary" size="sm" onClick={() => injected && connect.mutate({ connector: injected })} disabled={!injected || connect.isPending}>
           {connect.isPending ? 'Łączenie…' : 'Połącz portfel'}
         </Button>
         {connect.error && <Message>{walletErrorMessage(connect.error)}</Message>}
@@ -50,15 +50,15 @@ export function WalletPanel() {
           {shortAddress(address)}
         </span>
         {wrongChain ? (
-          <Button onClick={() => switchChain.mutate({ chainId: config.chainId })} disabled={switchChain.isPending}>
+          <Button size="sm" onClick={() => switchChain.mutate({ chainId: config.chainId })} disabled={switchChain.isPending}>
             Przełącz na sieć {config.chainId}
           </Button>
         ) : signedIn ? (
-          <Button variant="secondary" onClick={() => void signOut()}>
+          <Button variant="secondary" size="sm" onClick={() => void signOut()}>
             Wyloguj
           </Button>
         ) : (
-          <Button onClick={() => void signIn()} disabled={state.status === 'signing-in'}>
+          <Button size="sm" onClick={() => void signIn()} disabled={state.status === 'signing-in'}>
             {state.status === 'signing-in' ? 'Podpisz w portfelu…' : 'Zaloguj'}
           </Button>
         )}

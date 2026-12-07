@@ -6,6 +6,9 @@ import { renderWithProviders } from '../../../tests/render'
 import { DEMO_BATCH_NUMBERS } from '../batches/demoData'
 import { PassportPage } from './PassportPage'
 
+// Dane demo mają opóźnienia jak sieć: partia, historia i bramka IPFS po kolei.
+const SLOW = { timeout: 3_000 }
+
 function renderPassport(path: string) {
   return renderWithProviders(
     <Routes>
@@ -25,6 +28,25 @@ describe('publiczny paszport bez portfela', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Wczytaj kolejne etapy' }))
     await waitFor(() => expect(timeline.children).toHaveLength(3))
+  })
+
+  it('każdy raport ma jawny wynik weryfikacji, kolejne próby etapu są numerowane', async () => {
+    renderPassport(`/passport/${DEMO_BATCH_NUMBERS.inProgress}?demo=1`)
+    await waitFor(() => expect(screen.getAllByText('raport zgodny')).toHaveLength(2), SLOW)
+    expect(screen.getAllByText(/czas bloku/)).toHaveLength(2)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Wczytaj kolejne etapy' }))
+    await waitFor(() => expect(screen.getAllByText('raport zgodny')).toHaveLength(3), SLOW)
+    expect(screen.getByText('próba 1 z 2')).toBeInTheDocument()
+    expect(screen.getByText('próba 2 z 2')).toBeInTheDocument()
+  })
+
+  it('raport zmieniony po zapisie jest niezgodny, a niedostępny w IPFS nie jest sukcesem', async () => {
+    renderPassport(`/passport/${DEMO_BATCH_NUMBERS.integrityProblems}?demo=1`)
+    expect(await screen.findByText('raport niezgodny', {}, SLOW)).toBeInTheDocument()
+    expect(await screen.findByText('brak możliwości weryfikacji', {}, SLOW)).toBeInTheDocument()
+    expect(screen.queryByText('raport zgodny')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sprawdź ponownie' })).toBeInTheDocument()
   })
 
   it('nowa partia ma pustą historię', async () => {

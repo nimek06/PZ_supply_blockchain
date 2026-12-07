@@ -2,6 +2,8 @@ import { ApiError } from '../../lib/api/client'
 import { keccak256, stringToBytes } from 'viem'
 import type { BatchResponse, CommandStatus, HistoryEntry, HistoryPage } from '../../lib/api/types'
 import { batchIdOf } from '../../lib/blockchain/typedData'
+import { DEMO_QA_OPERATOR, DEMO_STATION, DEMO_TIME_BASE, demoReport, type DemoGatewayCase } from './demoReports'
+import { STAGES } from './stages'
 
 // DANE DEMONSTRACYJNE. Kształt zgodny z OpenAPI, ale nic tu nie pochodzi z blockchaina.
 // UI zawsze oznacza je etykietą "dane demo". B-2026-0007 to partia z shared/fixtures/report-valid-*.
@@ -23,6 +25,7 @@ const BATCHES: Record<string, BatchResponse> = {
   'B-2026-0008': batch('B-2026-0008', null),
   'B-2026-0009': batch('B-2026-0009', 1, true),
   'B-2026-0010': batch('B-2026-0010', 0),
+  'B-2026-0011': batch('B-2026-0011', 2),
 }
 
 export const DEMO_BATCH_NUMBERS = {
@@ -30,6 +33,7 @@ export const DEMO_BATCH_NUMBERS = {
   completed: 'B-2026-0008',
   stale: 'B-2026-0009',
   fresh: 'B-2026-0010',
+  integrityProblems: 'B-2026-0011',
   notFound: 'B-2026-0404',
   networkError: 'B-2026-0503',
 } as const
@@ -67,6 +71,10 @@ export const DEMO_COMMANDS: Record<string, CommandStatus> = {
   }),
   '00000000-0000-4000-8000-000000000006': stageCommand('00000000-0000-4000-8000-000000000006', {
     status: 'FAILED', cid: CID, failureCode: 'STATION_NOT_ACTIVE',
+  }),
+  // Termin podpisu stacji minął bez approval QA; nowy raport etapu dozwolony po retryAllowedAfter.
+  '00000000-0000-4000-8000-000000000007': stageCommand('00000000-0000-4000-8000-000000000007', {
+    status: 'FAILED', cid: CID, failureCode: 'DEADLINE_EXPIRED', deadline: DEMO_TIME_BASE, retryAllowedAfter: DEMO_TIME_BASE + 1,
   }),
 }
 
@@ -108,25 +116,27 @@ export function demoCommand(commandId: string, signal?: AbortSignal): Promise<Co
 }
 
 // Historia demo. Etapy zgadzają się z nextStage partii powyżej; B-2026-0007 ma też odrzucenie etapu 1.
-const STATION = '0x70997970c51812dc3a010c7d01b50e0d17dc79c8'
-const QA_OPERATOR = '0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc'
-const STAGE_CODES = ['PREPARATION', 'ASSEMBLY', 'QUALITY_CONTROL', 'PACKAGING'] as const
-
-function demoHash(text: string): string {
-  return keccak256(stringToBytes(text))
+// Raporty mają prawdziwy hash, a B-2026-0011 pokazuje raport zmieniony po podpisie i raport niedostępny w IPFS.
+interface EntryOptions {
+  confirmed?: boolean
+  gatewayCase?: DemoGatewayCase
 }
 
-function entry(batchNumber: string, stageId: number, outcome: HistoryEntry['outcome'], blockNumber: number, confirmed = true): HistoryEntry {
+function entry(batchNumber: string, stageId: number, outcome: HistoryEntry['outcome'], blockNumber: number, options: EntryOptions = {}): HistoryEntry {
+  const { confirmed = true, gatewayCase = 'ok' } = options
+  const blockTimestamp = DEMO_TIME_BASE + blockNumber * 12
+  const { reportHash, cid } = demoReport(batchNumber, stageId, { qaPassed: outcome === 'COMPLETED', timestamp: blockTimestamp - 30, gatewayCase })
   return {
     stageId,
-    stageCode: STAGE_CODES[stageId]!,
+    stageCode: STAGES[stageId]!.code,
     outcome,
-    reportHash: demoHash(`${batchNumber}:${stageId}:${blockNumber}:report`),
-    cid: CID,
-    station: STATION,
-    qaOperator: stageId === 2 && outcome === 'COMPLETED' ? QA_OPERATOR : null,
-    txHash: demoHash(`${batchNumber}:${stageId}:${blockNumber}:tx`),
+    reportHash,
+    cid,
+    station: DEMO_STATION,
+    qaOperator: stageId === 2 && outcome === 'COMPLETED' ? DEMO_QA_OPERATOR : null,
+    txHash: keccak256(stringToBytes(`${batchNumber}:${stageId}:${blockNumber}:tx`)),
     blockNumber,
+    blockTimestamp,
     txIndex: 0,
     logIndex: 1,
     confirmations: confirmed ? 1 : 0,
@@ -137,8 +147,12 @@ function entry(batchNumber: string, stageId: number, outcome: HistoryEntry['outc
 const HISTORY: Record<string, HistoryEntry[]> = {
   'B-2026-0007': [entry('B-2026-0007', 0, 'COMPLETED', 10), entry('B-2026-0007', 1, 'REJECTED', 12), entry('B-2026-0007', 1, 'COMPLETED', 15)],
   'B-2026-0008': [0, 1, 2, 3].map((stageId) => entry('B-2026-0008', stageId, 'COMPLETED', 20 + stageId)),
-  'B-2026-0009': [entry('B-2026-0009', 0, 'COMPLETED', 17, false)],
+  'B-2026-0009': [entry('B-2026-0009', 0, 'COMPLETED', 17, { confirmed: false })],
   'B-2026-0010': [],
+  'B-2026-0011': [
+    entry('B-2026-0011', 0, 'COMPLETED', 30, { gatewayCase: 'tampered' }),
+    entry('B-2026-0011', 1, 'COMPLETED', 31, { gatewayCase: 'missing' }),
+  ],
 }
 
 const HISTORY_BY_ID = new Map<string, { batchNumber: string; items: HistoryEntry[] }>(Object.entries(HISTORY).map(([batchNumber, items]) => [batchIdOf(batchNumber), { batchNumber, items }]))

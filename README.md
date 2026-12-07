@@ -10,6 +10,27 @@ i operatora zmiany**. Każda symulowana stacja ma własny klucz i certyfikat.
 Projekt planujemy na 12 tygodni; [mapa zgodności](docs/source-alignment.md)
 odróżnia wymagania PDF od decyzji technicznych.
 
+## Jak odpalić lokalnie
+
+Najpierw [wymagania](REQUIREMENTS.md). Na Ubuntu wszystko instaluje `infrastructure/local/install-requirements.sh`.
+
+```bash
+# stos (Postgres, Anvil, Kubo), kontrakt z rolami, backend z workerem i indexerem,
+# stacja i przykładowa partia z etapami 0 i 1
+simulator/scripts/demo-local.sh
+
+# w drugim terminalu
+cd frontend && npm run dev      # http://localhost:5173
+```
+
+- `demo-local.sh` resetuje Anvila i bazy E2E, więc każde uruchomienie zaczyna od zera
+- backend zostaje na porcie 8080, jego log jest w `backend/scripts/tmp/demo-*/backend.log`
+- frontend sam przekazuje `/api`, `/rpc` i `/ipfs` do backendu, Anvila i Kubo, nic nie trzeba ustawiać
+- w MetaMasku sieć 31337 z RPC `http://localhost:5173/rpc`, konto Anvil #3 tworzy partie, #2 to operator QA
+- bez backendu frontend działa na danych demo (`?demo=1`)
+- kolejne etapy dla partii z GUI i dalsze kroki pokazu: [demo-runbook](docs/planning/weekly/week5/demo-runbook.md)
+- zatrzymanie: `cd infrastructure/local && docker compose down` (dane zostają, `down -v` je kasuje)
+
 ## Status i sposób korzystania z instrukcji
 
 Repozytorium zawiera **strukturę oraz instrukcje implementacji**, nie gotową

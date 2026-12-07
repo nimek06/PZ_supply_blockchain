@@ -1,31 +1,52 @@
 import { Link, useParams } from 'react-router'
 import { Alert } from '../../components/ui/Alert'
+import { Band } from '../../components/ui/Band'
 import { BatchHistory } from '../batches/BatchHistory'
 import { BatchLookup } from '../batches/BatchLookup'
 import { useDataSource } from '../batches/dataSource'
 import { normalizeBatchNumber } from '../batches/stages'
+import { ReportIntegrity } from './ReportIntegrity'
 
-// Publiczny widok bez portfela: partia i historia etapów z łańcucha.
-// Sprawdzenie raportu z IPFS względem hasha dochodzi w pełnym paszporcie (tydzień 6).
+const FOOTNOTE = 'Raporty są pobierane z IPFS i porównywane ze zdarzeniami z łańcucha, które podaje indexer serwera.'
+
+// Publiczny widok bez portfela: partia, historia etapów z łańcucha i weryfikacja każdego raportu.
 export function PassportPage() {
   const { batchNumber: raw = '' } = useParams()
   const [source] = useDataSource()
   const batchNumber = normalizeBatchNumber(raw)
 
-  if (!batchNumber) {
-    return <Alert tone="danger" title="Nieprawidłowy numer partii">Numer ma format B-RRRR-NNNN.</Alert>
-  }
   return (
-    <div className="grid gap-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <h1 className="text-xl font-semibold text-muted">Paszport partii</h1>
-        <Link to="/" className="text-sm text-muted underline underline-offset-4 hover:text-ink">
+    <Band className="grid gap-6">
+      <nav aria-label="Ścieżka" className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
+        <span>
+          <Link to="/" className="hover:text-ink hover:underline">
+            Start
+          </Link>
+          <span aria-hidden className="mx-2">
+            ›
+          </span>
+          <h1 className="inline font-sans font-semibold tracking-normal text-ink">Paszport partii</h1>
+        </span>
+        <Link to="/" className="font-semibold text-ink underline decoration-signal decoration-[3px] underline-offset-[5px]">
           Sprawdź inną partię
         </Link>
-      </div>
-      <BatchLookup source={source} batchNumber={batchNumber} showQr>
-        {(batch) => <BatchHistory source={source} batchId={batch.batchId} />}
-      </BatchLookup>
-    </div>
+      </nav>
+      {batchNumber ? (
+        <BatchLookup source={source} batchNumber={batchNumber} showQr>
+          {(batch) => (
+            <BatchHistory
+              source={source}
+              batchId={batch.batchId}
+              footnote={FOOTNOTE}
+              renderEntryExtra={(entry) => <ReportIntegrity source={source} batch={batch} entry={entry} />}
+            />
+          )}
+        </BatchLookup>
+      ) : (
+        <Alert tone="danger" title="Nieprawidłowy numer partii">
+          Numer ma format B-RRRR-NNNN.
+        </Alert>
+      )}
+    </Band>
   )
 }

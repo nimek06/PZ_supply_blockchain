@@ -440,6 +440,8 @@ export interface components {
             qaOperator?: components["schemas"]["Address"] | null;
             txHash: components["schemas"]["Bytes32"];
             blockNumber: number;
+            /** @description Czas bloku zdarzenia (W6-01). Pole opcjonalne, dopóki indexer go nie zapisuje */
+            blockTimestamp?: components["schemas"]["UnixSeconds"] | null;
             txIndex?: number;
             logIndex: number;
             confirmations: number;
