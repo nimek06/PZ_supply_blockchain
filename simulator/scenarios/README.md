@@ -67,6 +67,36 @@ STATION_KEY=... CERTIFICATE=... VERIFYING_CONTRACT=0x... \
 `--dry-run` sprawdza konfigurację i plan bez sieci. `--dry-run` i tryb accept-only nie są
 dowodem E2E - dowodem jest `nextStage` z publicznej projekcji po potwierdzonym etapie.
 
+## Dwa klucze i wznowienie (tydzień 6)
+
+Nowe pola kroku:
+
+- `action: submit | resume` (domyślnie `submit`). `resume` ponawia zgłoszenie tego
+  samego etapu po `FAILED`/`REJECTED` (nowy raport i podpis); nie przesuwa licznika
+  sekwencji, bo rozstrzyga je backend (reguła zastępowania). Stary podpis pozostaje
+  w audycie - nic nie edytujemy.
+- `approve` (lista podejść operatora QA), wykonywana po przyjęciu zgłoszenia etapu:
+  `operator: primary | secondary` i `expect: { httpStatus (domyślnie 200), errorCode }`.
+  Klucze operatora QA podaje CLI: `--qa-key` (primary), `--qa-key-alt` (secondary).
+- `expect.completed: true` dla ostatniego etapu - runner czeka, aż projekcja pokaże
+  `completed=true` (`nextStage` jest wtedy `null`).
+
+| Scenariusz | Znaczenie |
+|---|---|
+| `ebike-two-keys.yaml` | pełna partia `0..3`; etap 2 (kontrola) z `approve` → `nextStage=3` → etap 3 → `completed` |
+| `ebike-resume-after-rejected.yaml` | etap 0 `qaPassed=false` (REJECTED), potem `action: resume` → `nextStage=1` |
+| `ebike-approval-same-address.yaml` | `--qa-key` = klucz stacji → approval `403` |
+| `ebike-approval-no-role.yaml` | klucz bez roli QA → approval `403` |
+| `ebike-approval-two-operators.yaml` | `primary` `200`, potem `secondary` `409 APPROVAL_CONFLICT` |
+| `ebike-approval-expired.yaml` | approval po deadline → `410 CANDIDATE_EXPIRED` |
+
+Scenariusze `approve` wymagają backendu z `POST /qa/candidates/{id}/approval` (W6-04)
+oraz workera/relayera i indexera. Przypadki współbieżne (dwóch operatorów, wygaśnięcie)
+mają deterministyczne pokrycie w testach backendu/kontraktu; scenariusze YAML są do
+przebiegu na żywo. Uruchomienie: `scripts/run-two-keys.sh` (albo ręcznie z
+`--batch-number` i `--qa-key`). Plan bez sieci: `--dry-run` (wypisuje krok `approve`
+i `completed`).
+
 ## Wynik W4-11 (2026-11-24)
 
 Sprawdzone na realnym stosie (Anvil 31337, Kubo, PostgreSQL) przez `run-vertical.sh`

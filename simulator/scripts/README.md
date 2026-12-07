@@ -68,3 +68,26 @@ Zmienne: `BACKEND_URL`, `RPC_URL`, `CHAIN_ID`, `VERIFYING_CONTRACT`, `STATION_KE
 `CERTIFICATE`, `WAIT_ATTEMPTS`, `WAIT_INTERVAL`. Klucz i certyfikat stacji zostają poza
 repozytorium; skrypt nie wypisuje klucza. Certyfikat musi mieć aktualne `issuedAt`
 (statyczne fixture'y z `issuedAt=1800000000` są „z przyszłości” i backend je odrzuca).
+
+## Dwa klucze i wznowienie (tydzień 6)
+
+- `run-two-keys.sh` — pełna partia `0..3` z bramką kontroli: `create-batch.sh`, a
+  potem scenariusz `scenarios/ebike-two-keys.yaml` z `--batch-number` i `--qa-key`
+  (etap 2 zatwierdza operator QA osobnym kluczem). Wymaga backendu z endpointem
+  `POST /qa/candidates/{id}/approval` (W6-04), **włączonym workerem/relayerem** i
+  indexerem. `--qa-key-alt` włącza drugiego operatora (konflikt).
+  ```bash
+  STATION_KEY=... CERTIFICATE=... VERIFYING_CONTRACT=0x... QA_KEY=<plik> \
+    simulator/scripts/run-two-keys.sh
+  ```
+  `--dry-run` sprawdza plan (krok `approve`, `completed`) bez sieci.
+- `run-approve.sh` — komenda operatora QA na istniejącym kandydacie:
+  `--command-id <uuid>` loguje operatora (SIWE), czyta kandydata i wysyła approval
+  (`POST .../approval`). Operator nie płaci gazu. Wymaga `QA_KEY` (plik klucza QA),
+  `BACKEND_URL` i `VERIFYING_CONTRACT`.
+
+Zmienne: `BACKEND_URL`, `RPC_URL`, `CHAIN_ID`, `VERIFYING_CONTRACT`, `STATION_KEY`,
+`CERTIFICATE`, `QA_KEY` (+ `QA_KEY_ALT` dla `run-two-keys.sh`). Klucz QA zostaje poza
+repozytorium (0600); skrypty nie wypisują kluczy, tylko adres operatora. Klucz QA musi
+należeć do konta z rolą `QA_INSPECTOR_ROLE` i o adresie różnym od stacji.
+
