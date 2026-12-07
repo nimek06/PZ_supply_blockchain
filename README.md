@@ -136,7 +136,7 @@ funkcji są projektem interfejsu, nie deklaracją istniejącego ABI.
 4. Zbudujcie backend i symulator na tych samych danych testowych.
 5. Zbudujcie frontend z kontrolowanymi odpowiedziami API, potem podłączcie API.
 6. Uruchomcie całą ścieżkę lokalnie (tydzień 5), powtórzcie ją na Amoy i
-   dopiero potem przygotowujcie próbę demo (tydzień 10).
+   dopiero potem przygotowujcie próbę demo (tydzień 9).
 
 Plan pierwszego tygodnia: [week1-plan](docs/weekly_plans/week1/week1-plan.md).
 

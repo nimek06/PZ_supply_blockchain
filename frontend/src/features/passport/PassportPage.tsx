@@ -6,7 +6,7 @@ import { useDataSource } from '../batches/dataSource'
 import { normalizeBatchNumber } from '../batches/stages'
 
 // Publiczny widok bez portfela: partia i historia etapów z łańcucha.
-// Sprawdzenie raportu z IPFS względem hasha dochodzi w pełnym paszporcie (tydzień 7).
+// Sprawdzenie raportu z IPFS względem hasha dochodzi w pełnym paszporcie (tydzień 6).
 export function PassportPage() {
   const { batchNumber: raw = '' } = useParams()
   const [source] = useDataSource()

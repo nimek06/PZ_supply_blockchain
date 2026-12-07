@@ -37,7 +37,7 @@ V2-12 i V2-13 zaktualizowano bez usuwania pozostałych reguł v2.
 | V2-10 | EIP-712 w Javie przez gotowy koder | **Ręczna implementacja** jednej stałej struktury (Keccak + odzyskanie adresu), sprawdzona wspólnym wektorem w Pythonie, Javie, TS i Solidity |
 | V2-11 | `batchId` losowy `bytes32` | **Numer partii** `B-RRRR-NNNN` (np. `B-2026-0001`) nadaje backend; `batchId = keccak256(utf8(batchNumber))`, liczone także on-chain w `createBatch(string batchNumber)`. QR i ręczne wpisanie używają numeru |
 | V2-12 | Pinata jedyną implementacją, JSON jako obiekt | **Port `ReportStorage`:** Kubo w rozwoju, CI i demo, bez wymogu adaptera Pinata (DEC-14/17). Dokładnie bajty JCS jako plik; CIDv0 i CIDv1 |
-| V2-13 | Pełna integracja aplikacji na Amoy | **Wariant 1 od 2026-11-11:** lokalny pion Anvil/Kubo w tyg. 5, lokalna próba prezentacji i dodatkowe demo samego kontraktu Amoy skryptem w tyg. 10. `evm_version` jawny; historyczne smoke z tyg. 1 nie blokuje MVP |
+| V2-13 | Pełna integracja aplikacji na Amoy | **Wariant 1 od 2026-11-11:** lokalny pion Anvil/Kubo w tyg. 5, lokalna próba prezentacji i dodatkowe demo samego kontraktu Amoy skryptem w tyg. 9. `evm_version` jawny; historyczne smoke z tyg. 1 nie blokuje MVP |
 | V2-14 | Kamera/QR bez planu HTTPS | **Lokalny HTTPS dla frontendu** (certyfikat deweloperski lub tunel) od tygodnia 1; wybór biblioteki QR po spike'u |
 | V2-15 | Spring Boot 3.3+ | **Aktualna wspierana wersja** wybrana przy inicjalizacji; sprawdzić zgodność z Web3j i Jackson |
 | V2-16 | Podział prac z osobą 2 przeciążoną | Patrz [nowy podział zadań](../planning/team-split.md) |

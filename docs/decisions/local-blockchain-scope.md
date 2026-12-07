@@ -11,7 +11,7 @@ obowiązek pełnej integracji aplikacji z Amoy i Pinatą. Rejestr:
 - **Kubo:** jedyny wymagany magazyn IPFS, także podczas demonstracji. Nie budujemy
   ani nie utrzymujemy adaptera Pinata.
 - **Polygon Amoy (chainId 80002):** dodatkowe, jednorazowe demo kontraktu skryptem
-  przed prezentacją (T029, tydzień 10): deploy, role, rejestracja stacji,
+  przed prezentacją (T029, tydzień 9): deploy, role, rejestracja stacji,
   utworzenie partii i etapy 0..3, w tym kontrola z dwoma niezależnymi podpisami.
   Zachowujemy adres kontraktu, hashe transakcji i odnośniki do eksploratora.
   Istniejący smoke test jednego etapu to punkt startowy, nie pełne demo.

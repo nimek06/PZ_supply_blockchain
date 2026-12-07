@@ -52,7 +52,7 @@ i zamknięcie kontroli dwoma kluczami pozostają na tydzień 6.
 
 Przesuwamy na tydzień 5 część T024/T025: publiczną, paginowaną historię
 etapów i jej podstawowy widok. Pełna weryfikacja integralności raportu,
-rozbudowany paszport i pozostałe prace T024/T025 zostają na tygodnie 6–7.
+rozbudowany paszport i pozostałe prace T024/T025 zostają na tydzień 6.
 Endpoint historii zgodnie z obecnym OpenAPI zawiera etapy, nie event
 `BatchCreated`: utworzoną partię pokazujemy jako informację o partii, a nie
 zmyślony wpis zdarzenia. Nie obiecujemy daty zdarzenia, której obecne
@@ -122,7 +122,7 @@ zależnego. Wszelkie nieprzeprowadzone testy i przeglądy pozostają jawnie otwa
 
 - [ ] W5-07 [P] [Plan:5.1] T022: domknąć ręczne wyszukiwanie partii po numerze, widok etapu i responsywny panel operatora z rzeczywistych danych API. Pokazać loading, pusty wynik, `stale`, błędy sieci i autoryzacji; nie przedstawiać fixture'ów jako wyniku integracji.
 - [ ] W5-08 [Plan:5.1] T022: domknąć tworzenie partii z SIWE/Bearer i `Idempotency-Key` oraz polling prywatnego statusu. Po `CONFIRMED` pokazać numer i umożliwić otwarcie publicznego widoku tej samej partii; `202` ani receipt nie oznaczają ukończenia. Pokazać jawne pending/failed i bezpieczne ponowienie.
-- [ ] W5-09 [Plan:6.1] T025 (część przyspieszona): w istniejącym `PassportPage` i kliencie API pokazać rzeczywistą historię z W5-02: etap, `COMPLETED`/`REJECTED`, CID, hash raportu i transakcji, blok, kolejność i freshness. Obsłużyć pustą historię, błąd, stale, odświeżanie i kolejne strony; publiczny widok działa bez portfela. Nie wyliczać historii z `nextStage`, nie mieszać danych demo z API i nie twierdzić, że hash raportu został zweryfikowany. Pełna weryfikacja integralności jest na tydzień 7.
+- [ ] W5-09 [Plan:6.1] T025 (część przyspieszona): w istniejącym `PassportPage` i kliencie API pokazać rzeczywistą historię z W5-02: etap, `COMPLETED`/`REJECTED`, CID, hash raportu i transakcji, blok, kolejność i freshness. Obsłużyć pustą historię, błąd, stale, odświeżanie i kolejne strony; publiczny widok działa bez portfela. Nie wyliczać historii z `nextStage`, nie mieszać danych demo z API i nie twierdzić, że hash raportu został zweryfikowany. Pełna weryfikacja integralności jest na tydzień 6.
 
 ### P5.4 — Robert: scenariusze i odbiór lokalny
 

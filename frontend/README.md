@@ -132,7 +132,7 @@ W MetaMasku: dodaj sieć (RPC `http://localhost:5173/rpc` albo `http://127.0.0.1
   i `http://localhost:5173`). Przy HTTPS albo wejściu z telefonu ustaw je na adres, pod którym
   otwierasz aplikację, inaczej portfel może ostrzec, że domena się nie zgadza.
 - To jest lokalna demonstracja. Aplikacja nie jest wdrożona na Amoy. Paszport pokazuje już
-  historię etapów, a pobranie raportu z IPFS i sprawdzenie hasha to tydzień 7.
+  historię etapów, a pobranie raportu z IPFS i sprawdzenie hasha to tydzień 6.
 
 Stan sprawdzenia (W3-07, W4-09):
 
@@ -150,7 +150,7 @@ Stan sprawdzenia (W3-07, W4-09):
 - Jeden przycisk „Odśwież” odświeża partię i historię. Historia jest w backendzie, więc reload jej nie usuwa.
 - CID jest pokazany jako tekst, bez linku do bramki. Bramka działa na tym samym originie co aplikacja,
   więc podmieniony CID z HTML-em mógłby uruchomić skrypt w aplikacji. Raport pobierzemy i sprawdzimy
-  w tygodniu 7.
+  w tygodniu 6.
 - Nic nie mówi „hash zweryfikowany”, bo przeglądarka go jeszcze nie sprawdza.
 - Dane demo (`?demo=1`): `B-2026-0007` z odrzuceniem i paginacją, `B-2026-0008` ukończona,
   `B-2026-0009` nieaktualna, `B-2026-0010` bez etapów.

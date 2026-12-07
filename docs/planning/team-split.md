@@ -62,13 +62,13 @@ Po wynikach tygodnia 2 frontend startuje w tygodniu 3:
 | T021 | API kolejki QA i `POST` approval | 2 | 3 | 5-6 |
 | T022 | Frontend: klient API, operator, tworzenie/status partii | 3 | 4 | 5 |
 | T023 | Frontend: panel QA, podpis `StageApproval`, sieć/odmowa portfela | 3 | 1 | 6 |
-| T024 | API historii i projekcji (publiczne DTO, paginacja) | 1 | 2 | 5 (historia na pokaz), 6-7 (domknięcie) |
-| T025 | Paszport: oś czasu, QR, weryfikacja integralności | 3 | 4 | 5 (podstawowa historia), 7 (domknięcie i integralność) |
-| T026 | Wznowienie: reguła zastępowania, CLI ponowienia, testy wygaśnięcia | 2 | 1, 4 | 6-7 |
-| T027 | Testy restartu, konkurencji, reorg, certyfikatów, dwóch podpisów | 4 | autorzy modułów | 7-9 |
-| T028 | CI w `.github/workflows/` (szkielet od osoby 4 w tyg. 1) | 1 | 4 | 2-9 |
+| T024 | API historii i projekcji (publiczne DTO, paginacja) | 1 | 2 | 5 (historia na pokaz), 6 (domknięcie) |
+| T025 | Paszport: oś czasu, QR, weryfikacja integralności | 3 | 4 | 5 (podstawowa historia), 6 (domknięcie i integralność) |
+| T026 | Wznowienie: reguła zastępowania, CLI ponowienia, testy wygaśnięcia | 2 | 1, 4 | 6 |
+| T027 | Testy restartu, konkurencji, reorg, certyfikatów, dwóch podpisów | 4 | autorzy modułów | 6-8 |
+| T028 | CI w `.github/workflows/` (szkielet od osoby 4 w tyg. 1) | 1 | 4 | 2-8 |
 | T029 | Dodatkowe jednorazowe demo kontraktu Amoy skryptem: partia 0..3, dwa podpisy QA, tx/explorer; bez aplikacji i Pinaty | 1 | 4 | 10 |
-| T030 | Instrukcja demonstracji, wyniki, dokumentacja końcowa | 4 | wszyscy | 11-12 |
+| T030 | Instrukcja demonstracji, wyniki, dokumentacja końcowa | 4 | wszyscy | 10-11 |
 | T031 | Historyczne badanie/smoke Amoy, materiał do T029, nie blokuje lokalnego MVP | 1 | 2 | 1-2 |
 | T032 | Spike HTTPS + skaner QR na telefonie, wybór biblioteki - **przesunięte na tydzień 3** | 3 | 4 | 3 |
 | T033 | **Nowe:** spike Java: (a) JCS + Keccak + odzysk EIP-712 na wektorze - osoba 3; (b) kodowanie wywołania, podpis tx i opłaty EIP-1559 na Anvil - osoba 2 | 3 + 2 | 1 | 1 |
@@ -77,7 +77,7 @@ Po wynikach tygodnia 2 frontend startuje w tygodniu 3:
 
 | Osoba | Odpowiada za | Dawniej | Uwagi |
 |---|---|---|---|
-| 1 | T003, T010, T012, T013, T019, T024, T028, T031, T029 | 4 | indexer lokalny bez Amoy; T029 tylko skrypt dema w tyg. 10 |
+| 1 | T003, T010, T012, T013, T019, T024, T028, T031, T029 | 4 | indexer lokalny bez Amoy; T029 tylko skrypt dema w tyg. 9 |
 | 2 | T004, T011, T014, T015, T016, T017, T018, T021, T026, część T033 i T002 | ~12 | odpadają Pinata i wdrożenie aplikacji na Amoy; pozostają trwałość, worker i QA |
 | 3 | T002, T007, część T033; Kubo w tyg. 2; T005, T032, T022, T023, T025 od tyg. 3 | 4 | frontend tylko dla Anvila; bez wdrożenia UI na Amoy |
 | 4 | T006, T008, T009, T020, T027, T030, część T002 | 6 | dodatkowo wystawianie certyfikatów (CLI Python); Compose przeszedł na osobę 3 |

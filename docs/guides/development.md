@@ -9,7 +9,7 @@
   Docker z Compose do PostgreSQL, Anvil i Kubo.
 - Do aplikacji nie potrzeba konta Pinaty, publicznego RPC ani kupowania tokenów.
   Anvil dostarcza konta z fikcyjnym saldem; klucze deweloperskie tylko lokalnie.
-- Wyłącznie do dodatkowego skryptu dema Amoy w tygodniu 10: RPC, osobne konta
+- Wyłącznie do dodatkowego skryptu dema Amoy w tygodniu 9: RPC, osobne konta
   testowe i testowy POL z faucetu. Szczegóły: [wariant 1](../decisions/local-blockchain-scope.md).
 
 **Stan po tygodniu 3:** istnieją backend (z indexerem), kontrakty, symulator, adapter
@@ -176,7 +176,7 @@ Podział zadań: [team-split](../planning/team-split.md); pierwszy tydzień: [we
 5. Osoba 4 zaczyna od jednego podpisanego zgłoszenia, potem buduje scenariusze.
 6. Osoba 3 tworzy widoki na wspólnych fixture'ach; nie wymyśla innego formatu API.
 7. Zespół uruchamia jeden pełny przepływ, restart workera, błędny podpis i QA fail.
-8. Lokalny odbiór pionowy w tygodniu 5, próba pełnej prezentacji w tygodniu 10.
+8. Lokalny odbiór pionowy w tygodniu 5, próba pełnej prezentacji w tygodniu 9.
    Osoba 1 wykonuje osobne dodatkowe demo kontraktu Amoy skryptem (T029),
    bez wdrażania backendu/frontendu/indexera i bez Pinaty. Wyniki albo przeszkody
    zapisuje jawnie; nie blokuje to lokalnego MVP.

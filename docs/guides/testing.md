@@ -73,7 +73,7 @@ Osoba 4 koordynuje testy integracyjne i raport demonstracji; każdy autor
 odpowiada za testy własnego modułu. Kryteria pochodzą z
 [wymagań MVP](../project/spec.md), a wymagania źródłowe z [mapy PDF](../project/source-alignment.md).
 
-## Dodatkowe jednorazowe demo kontraktu Amoy (T029, tydzień 10)
+## Dodatkowe jednorazowe demo kontraktu Amoy (T029, tydzień 9)
 
 To osobny pokaz, nie warunek lokalnego odbioru powyżej ani test w CI.
 
