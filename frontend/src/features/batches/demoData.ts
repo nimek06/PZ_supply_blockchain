@@ -127,6 +127,7 @@ function entry(batchNumber: string, stageId: number, outcome: HistoryEntry['outc
     qaOperator: stageId === 2 && outcome === 'COMPLETED' ? QA_OPERATOR : null,
     txHash: demoHash(`${batchNumber}:${stageId}:${blockNumber}:tx`),
     blockNumber,
+    blockTimestamp: 1_800_000_000 + blockNumber * 12,
     txIndex: 0,
     logIndex: 1,
     confirmations: confirmed ? 1 : 0,

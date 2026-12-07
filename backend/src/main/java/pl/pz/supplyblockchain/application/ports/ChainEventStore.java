@@ -10,12 +10,27 @@ public interface ChainEventStore {
 
     List<BlockAnchor> findRecentAnchors(DeploymentId deploymentId, int limit);
 
-    void rewind(DeploymentId deploymentId, long blockNumber, String blockHash);
+    void rewind(DeploymentId deploymentId, long blockNumber, String blockHash, long blockTimestamp);
+
+    default void rewind(DeploymentId deploymentId, long blockNumber, String blockHash) {
+        rewind(deploymentId, blockNumber, blockHash, 0L);
+    }
 
     void applyRange(
             DeploymentId deploymentId,
             List<ChainEvent> events,
             long scannedBlockNumber,
             String scannedBlockHash,
+            long scannedBlockTimestamp,
             List<BlockAnchor> anchors);
+
+    default void applyRange(
+            DeploymentId deploymentId,
+            List<ChainEvent> events,
+            long scannedBlockNumber,
+            String scannedBlockHash,
+            List<BlockAnchor> anchors) {
+        long timestamp = events.isEmpty() ? 0L : events.getLast().blockTimestamp();
+        applyRange(deploymentId, events, scannedBlockNumber, scannedBlockHash, timestamp, anchors);
+    }
 }

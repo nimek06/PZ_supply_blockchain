@@ -133,6 +133,7 @@ public class BatchQueryService {
                 qaOperator,
                 entry.transactionHash(),
                 entry.blockNumber(),
+                entry.blockTimestamp(),
                 entry.transactionIndex(),
                 entry.logIndex(),
                 confirmations,

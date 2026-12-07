@@ -724,6 +724,67 @@ contract SupplyChainTest is SupplyChainBase {
         _submit(0, h, true, deadline, sig, 0, hex"1234");
     }
 
+    function test_ExpiredSignatureRevertsThenFreshResubmissionAfterRejectionAndExpiryCompletesBatch()
+        public
+    {
+        // 1. Stage 0 negative report records StageRejected without advancing nextStage.
+        uint256 rejDeadline = _deadline();
+        bytes32 rejHash = keccak256("stage0-rejected");
+        bytes memory rejSig = _signCompletion(stationKey, 0, rejHash, false, rejDeadline);
+        vm.expectEmit(true, true, false, true, address(sc));
+        emit SupplyChain.StageRejected(batchId, 0, station, rejHash, CID);
+        _submit(0, rejHash, false, rejDeadline, rejSig, 0, "");
+        _assertBatch(0, false);
+
+        // 2. Stage 0 positive report signed before warp reverts with DeadlineExpired once time passes.
+        //    Use explicit literal timestamps so via_ir Yul CSE does not rematerialize block.timestamp after vm.warp.
+        uint256 expiredDeadline = 1_800_000_300;
+        bytes32 expiredHash = keccak256("stage0-expired");
+        bytes memory expiredSig = _signCompletion(stationKey, 0, expiredHash, true, expiredDeadline);
+        vm.warp(1_800_000_301);
+        vm.expectRevert(
+            abi.encodeWithSelector(SupplyChain.DeadlineExpired.selector, expiredDeadline)
+        );
+        _submit(0, expiredHash, true, expiredDeadline, expiredSig, 0, "");
+        _assertBatch(0, false);
+
+        // 3. Fresh resubmission of stage 0 with a new reportHash and valid deadline succeeds,
+        //    followed by stage 1, stage 2 (after an expired approval attempt), and stage 3.
+        uint256 d0 = 1_800_000_900;
+        bytes32 h0 = keccak256("stage0-resubmitted");
+        _submit(0, h0, true, d0, _signCompletion(stationKey, 0, h0, true, d0), 0, "");
+        _assertBatch(1, false);
+
+        uint256 d1 = 1_800_000_900;
+        bytes32 h1 = _report(1);
+        _submit(1, h1, true, d1, _signCompletion(stationKey, 1, h1, true, d1), 0, "");
+        _assertBatch(2, false);
+
+        uint256 stationD2 = 1_800_001_200;
+        uint256 expiredApprovalD2 = 1_800_000_420;
+        bytes32 h2 = _report(2);
+        bytes memory sig2 = _signCompletion(stationKey, 2, h2, true, stationD2);
+        bytes memory expiredApproval2 = _signApproval(operatorKey, 2, h2, expiredApprovalD2);
+        vm.warp(1_800_000_421);
+        vm.expectRevert(
+            abi.encodeWithSelector(SupplyChain.ApprovalExpired.selector, expiredApprovalD2)
+        );
+        _submit(2, h2, true, stationD2, sig2, expiredApprovalD2, expiredApproval2);
+        _assertBatch(2, false);
+
+        uint256 freshApprovalD2 = 1_800_001_000;
+        bytes memory freshApproval2 = _signApproval(operatorKey, 2, h2, freshApprovalD2);
+        vm.expectEmit(true, true, false, true, address(sc));
+        emit SupplyChain.StageCompleted(batchId, 2, station, operator, h2, CID);
+        _submit(2, h2, true, stationD2, sig2, freshApprovalD2, freshApproval2);
+        _assertBatch(3, false);
+
+        uint256 d3 = 1_800_001_000;
+        bytes32 h3 = _report(3);
+        _submit(3, h3, true, d3, _signCompletion(stationKey, 3, h3, true, d3), 0, "");
+        _assertBatch(4, true);
+    }
+
     // ------------------------------------------------------------------- fuzz
 
     function testFuzz_RevertWhen_WrongStage(uint32 stageId) public {

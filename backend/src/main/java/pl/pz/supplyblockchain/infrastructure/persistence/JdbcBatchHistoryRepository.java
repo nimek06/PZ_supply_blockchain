@@ -12,13 +12,11 @@ import pl.pz.supplyblockchain.application.ports.BatchHistoryRepository;
 import pl.pz.supplyblockchain.application.ports.HistoryCursorPosition;
 import pl.pz.supplyblockchain.application.ports.StageHistoryEntry;
 import pl.pz.supplyblockchain.domain.DeploymentId;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 
 /**
- * Deployment-scoped public read model for canonical stage events of a batch. Reads only
- * confirmed canonical chain events and never touches private commands or signatures.
+ * Deployment-scoped public read model for canonical stage projections of a batch. Queries only
+ * {@code stage_projections} (rebuilt atomically from canonical chain events) and never touches
+ * private commands, certificates, approvals, QA candidates or signatures.
  */
 @Repository
 public class JdbcBatchHistoryRepository implements BatchHistoryRepository {
@@ -26,11 +24,9 @@ public class JdbcBatchHistoryRepository implements BatchHistoryRepository {
     private static final String ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
     private final JdbcTemplate jdbcTemplate;
-    private final ObjectMapper objectMapper;
 
-    public JdbcBatchHistoryRepository(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
+    public JdbcBatchHistoryRepository(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
-        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -40,12 +36,10 @@ public class JdbcBatchHistoryRepository implements BatchHistoryRepository {
         List<Integer> rows = jdbcTemplate.query(
                 """
                 SELECT 1
-                  FROM chain_events
+                  FROM stage_projections
                  WHERE chain_id = ?
                    AND contract_address = ?
                    AND batch_id = ?
-                   AND canonical
-                   AND event_type IN ('StageCompleted', 'StageRejected')
                    AND block_number = ?
                    AND transaction_index = ?
                    AND log_index = ?
@@ -69,14 +63,13 @@ public class JdbcBatchHistoryRepository implements BatchHistoryRepository {
             DeploymentId deploymentId, String batchId, HistoryCursorPosition after, int limit) {
         StringBuilder sql = new StringBuilder(
                 """
-                SELECT event_type, block_number, block_hash, transaction_index, log_index,
-                       transaction_hash, payload::text AS payload
-                  FROM chain_events
+                SELECT stage_id, outcome, report_hash, cid, station_address, qa_operator,
+                       transaction_hash, block_number, block_hash, block_timestamp,
+                       transaction_index, log_index
+                  FROM stage_projections
                  WHERE chain_id = ?
                    AND contract_address = ?
                    AND batch_id = ?
-                   AND canonical
-                   AND event_type IN ('StageCompleted', 'StageRejected')
                 """);
         List<Object> params = new ArrayList<>();
         params.add(deploymentId.chainId());
@@ -94,57 +87,27 @@ public class JdbcBatchHistoryRepository implements BatchHistoryRepository {
         return jdbcTemplate.query(sql.toString(), (rs, rowNum) -> mapRow(rs), params.toArray());
     }
 
-    private StageHistoryEntry mapRow(ResultSet rs) throws SQLException {
-        String eventType = rs.getString("event_type");
-        String outcome = switch (eventType) {
-            case "StageCompleted" -> "COMPLETED";
-            case "StageRejected" -> "REJECTED";
-            default -> throw new IllegalStateException("unexpected stage history event type: " + eventType);
-        };
-        JsonNode payload = parsePayload(rs.getString("payload"));
-        JsonNode stageNode = payload.path("stageId");
-        if (!stageNode.isNumber()) {
-            throw new IllegalStateException("stored stage event is missing stageId");
-        }
+    private static StageHistoryEntry mapRow(ResultSet rs) throws SQLException {
+        String outcome = rs.getString("outcome");
         String qaOperator = null;
         if ("COMPLETED".equals(outcome)) {
-            String rawQa = optionalText(payload, "qaOperator");
-            if (rawQa != null && !ZERO_ADDRESS.equalsIgnoreCase(rawQa)) {
+            String rawQa = rs.getString("qa_operator");
+            if (rawQa != null && !rawQa.isBlank() && !ZERO_ADDRESS.equalsIgnoreCase(rawQa)) {
                 qaOperator = rawQa.toLowerCase(Locale.ROOT);
             }
         }
         return new StageHistoryEntry(
-                stageNode.intValue(),
+                rs.getInt("stage_id"),
                 outcome,
-                requiredText(payload, "reportHash").toLowerCase(Locale.ROOT),
-                requiredText(payload, "cid"),
-                requiredText(payload, "stationAddress").toLowerCase(Locale.ROOT),
+                rs.getString("report_hash").toLowerCase(Locale.ROOT),
+                rs.getString("cid"),
+                rs.getString("station_address").toLowerCase(Locale.ROOT),
                 qaOperator,
                 rs.getString("transaction_hash").toLowerCase(Locale.ROOT),
                 rs.getLong("block_number"),
                 rs.getString("block_hash").toLowerCase(Locale.ROOT),
+                rs.getLong("block_timestamp"),
                 rs.getLong("transaction_index"),
                 rs.getLong("log_index"));
-    }
-
-    private JsonNode parsePayload(String payload) {
-        try {
-            return objectMapper.readTree(payload);
-        } catch (JacksonException exception) {
-            throw new IllegalStateException("stored chain event payload is invalid", exception);
-        }
-    }
-
-    private static String requiredText(JsonNode node, String field) {
-        String value = optionalText(node, field);
-        if (value == null || value.isBlank()) {
-            throw new IllegalStateException("stored stage event is missing " + field);
-        }
-        return value;
-    }
-
-    private static String optionalText(JsonNode node, String field) {
-        JsonNode value = node.path(field);
-        return value.isString() ? value.asString() : null;
     }
 }

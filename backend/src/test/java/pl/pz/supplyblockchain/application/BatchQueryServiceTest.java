@@ -52,11 +52,21 @@ class BatchQueryServiceTest {
     }
 
     @Test
-    void completedBatchHasNoNextStage() {
+    void completedBatchAfterStage3HasCompletedTrueAndNullNextStageByNumberAndId() {
+        BatchProjection completedProjection =
+                new BatchProjection(BATCH_ID, BATCH_NUMBER, 4, true, 22, false);
         when(projectionRepository.findByBatchNumber(serviceDeploymentId(), BATCH_NUMBER))
-                .thenReturn(Optional.of(new BatchProjection(BATCH_ID, BATCH_NUMBER, 4, true, 22, false)));
+                .thenReturn(Optional.of(completedProjection));
+        when(projectionRepository.findByBatchId(serviceDeploymentId(), BATCH_ID))
+                .thenReturn(Optional.of(completedProjection));
 
-        assertThat(service.findByBatchNumber(BATCH_NUMBER).nextStage()).isNull();
+        var byNumber = service.findByBatchNumber(BATCH_NUMBER);
+        var byId = service.findByBatchId(BATCH_ID);
+
+        assertThat(byNumber.completed()).isTrue();
+        assertThat(byNumber.nextStage()).isNull();
+        assertThat(byId.completed()).isTrue();
+        assertThat(byId.nextStage()).isNull();
     }
 
     @Test
@@ -87,12 +97,14 @@ class BatchQueryServiceTest {
     }
 
     @Test
-    void historyMapsStageCodesConfirmationsNullQaOperatorAndPaginationCursor() {
+    void historyMapsStageCodesBlockTimestampsConfirmationsNullQaOperatorAndPaginationCursor() {
         when(projectionRepository.findByBatchId(serviceDeploymentId(), BATCH_ID))
-                .thenReturn(Optional.of(new BatchProjection(BATCH_ID, BATCH_NUMBER, 2, false, 15, true)));
-        StageHistoryEntry first = entry(0, "COMPLETED", ZERO_ADDRESS, 11, 0, 1, "a1");
-        StageHistoryEntry second = entry(1, "REJECTED", QA_OPERATOR, 12, 1, 2, "a2");
-        StageHistoryEntry third = entry(2, "COMPLETED", QA_OPERATOR, 15, 0, 0, "a3");
+                .thenReturn(Optional.of(new BatchProjection(BATCH_ID, BATCH_NUMBER, 4, true, 16, true)));
+        StageHistoryEntry first = entry(0, "COMPLETED", ZERO_ADDRESS, 11, 1_800_000_110L, 0, 1, "a1");
+        StageHistoryEntry second = entry(1, "REJECTED", QA_OPERATOR, 12, 1_800_000_120L, 1, 2, "a2");
+        StageHistoryEntry third = entry(1, "COMPLETED", ZERO_ADDRESS, 13, 1_800_000_130L, 0, 0, "a3");
+        StageHistoryEntry fourth = entry(2, "COMPLETED", QA_OPERATOR, 15, 1_800_000_150L, 0, 0, "a4");
+        StageHistoryEntry fifth = entry(3, "COMPLETED", ZERO_ADDRESS, 16, 1_800_000_160L, 0, 0, "a5");
         when(historyRepository.findCanonicalStageEvents(serviceDeploymentId(), BATCH_ID, null, 3))
                 .thenReturn(List.of(first, second, third));
 
@@ -100,29 +112,38 @@ class BatchQueryServiceTest {
 
         assertThat(page.items()).hasSize(2);
         assertThat(page.items().get(0).stageCode()).isEqualTo("PREPARATION");
+        assertThat(page.items().get(0).blockTimestamp()).isEqualTo(1_800_000_110L);
         assertThat(page.items().get(0).qaOperator()).isNull();
-        assertThat(page.items().get(0).confirmations()).isEqualTo(5);
+        assertThat(page.items().get(0).confirmations()).isEqualTo(6);
         assertThat(page.items().get(0).confirmed()).isTrue();
         assertThat(page.items().get(1).stageCode()).isEqualTo("ASSEMBLY");
         assertThat(page.items().get(1).outcome()).isEqualTo("REJECTED");
+        assertThat(page.items().get(1).blockTimestamp()).isEqualTo(1_800_000_120L);
         assertThat(page.items().get(1).qaOperator()).isNull();
-        assertThat(page.items().get(1).confirmations()).isEqualTo(4);
+        assertThat(page.items().get(1).confirmations()).isEqualTo(5);
         assertThat(page.nextCursor()).isNotBlank();
         assertThat(page.projection().stale()).isTrue();
 
         HistoryCursorPosition expectedCursor = new HistoryCursorPosition(12, 1, 2, "0x" + "a2".repeat(32));
         when(historyRepository.existsCanonicalCursor(serviceDeploymentId(), BATCH_ID, expectedCursor))
                 .thenReturn(true);
-        when(historyRepository.findCanonicalStageEvents(serviceDeploymentId(), BATCH_ID, expectedCursor, 3))
-                .thenReturn(List.of(third));
+        when(historyRepository.findCanonicalStageEvents(serviceDeploymentId(), BATCH_ID, expectedCursor, 4))
+                .thenReturn(List.of(third, fourth, fifth));
 
-        var nextPage = service.findHistory(BATCH_ID, 2, page.nextCursor());
+        var nextPage = service.findHistory(BATCH_ID, 3, page.nextCursor());
 
-        assertThat(nextPage.items()).hasSize(1);
-        assertThat(nextPage.items().getFirst().stageCode()).isEqualTo("QUALITY_CONTROL");
-        assertThat(nextPage.items().getFirst().qaOperator()).isEqualTo(QA_OPERATOR);
-        assertThat(nextPage.items().getFirst().confirmations()).isEqualTo(1);
-        assertThat(nextPage.items().getFirst().confirmed()).isTrue();
+        assertThat(nextPage.items()).hasSize(3);
+        assertThat(nextPage.items().get(0).stageCode()).isEqualTo("ASSEMBLY");
+        assertThat(nextPage.items().get(0).outcome()).isEqualTo("COMPLETED");
+        assertThat(nextPage.items().get(0).blockTimestamp()).isEqualTo(1_800_000_130L);
+        assertThat(nextPage.items().get(1).stageCode()).isEqualTo("QUALITY_CONTROL");
+        assertThat(nextPage.items().get(1).qaOperator()).isEqualTo(QA_OPERATOR);
+        assertThat(nextPage.items().get(1).blockTimestamp()).isEqualTo(1_800_000_150L);
+        assertThat(nextPage.items().get(2).stageCode()).isEqualTo("PACKAGING");
+        assertThat(nextPage.items().get(2).qaOperator()).isNull();
+        assertThat(nextPage.items().get(2).blockTimestamp()).isEqualTo(1_800_000_160L);
+        assertThat(nextPage.items().get(2).confirmations()).isEqualTo(1);
+        assertThat(nextPage.items().get(2).confirmed()).isTrue();
         assertThat(nextPage.nextCursor()).isNull();
     }
 
@@ -176,6 +197,7 @@ class BatchQueryServiceTest {
             String outcome,
             String qaOperator,
             long blockNumber,
+            long blockTimestamp,
             long txIndex,
             long logIndex,
             String hashByte) {
@@ -189,6 +211,7 @@ class BatchQueryServiceTest {
                 "0x" + hashByte.repeat(32),
                 blockNumber,
                 "0x" + hashByte.repeat(32),
+                blockTimestamp,
                 txIndex,
                 logIndex);
     }

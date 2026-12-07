@@ -96,6 +96,7 @@ public class BatchController {
                 entry.qaOperator(),
                 entry.txHash(),
                 entry.blockNumber(),
+                entry.blockTimestamp(),
                 entry.txIndex(),
                 entry.logIndex(),
                 entry.confirmations(),
