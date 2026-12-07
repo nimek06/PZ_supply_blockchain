@@ -14,9 +14,10 @@ import httpx
 import pytest
 from supply_chain_simulator.certificate import sign_certificate
 from supply_chain_simulator.chain import BatchState
-from supply_chain_simulator.client import SimulatorApiClient
+from supply_chain_simulator.client import ApiError, CommandStatus, SimulatorApiClient
 from supply_chain_simulator.config import SimulatorConfig
 from supply_chain_simulator.identity import StationKeyFile
+from supply_chain_simulator.models import StageApprovalMessage
 from supply_chain_simulator.runner import Runner, RunnerError
 from supply_chain_simulator.scenario import Scenario, default_scenarios_directory, load_scenario
 from supply_chain_simulator.vector import (
@@ -270,7 +271,13 @@ def projection_api(
     return client, state
 
 
-def runner_with_api(active: Scenario, api: SimulatorApiClient, *, poll_attempts: int = 3) -> Runner:
+def runner_with_api(
+    active: Scenario,
+    api: SimulatorApiClient,
+    *,
+    poll_attempts: int = 3,
+    approvers: dict | None = None,
+) -> Runner:
     certificate, _ = sign_certificate(certificate_payload(), ANVIL_KEY_0)
     return Runner(
         config=config(),
@@ -281,6 +288,7 @@ def runner_with_api(active: Scenario, api: SimulatorApiClient, *, poll_attempts:
         clock=lambda: FIXED_NOW,
         poll_interval=0.0,
         poll_attempts=poll_attempts,
+        approvers=approvers,
         sleep=lambda seconds: None,
     )
 
@@ -437,3 +445,223 @@ def test_full_scenario_does_not_precheck_state() -> None:
     result = runner.run()
     assert result.steps[0].next_stage == 1
     assert state == {"posts": 1, "gets": 2}
+
+
+# --- approve / resume / completed (tydzień 6) ----------------------------------
+
+
+class FakeApprover:
+    """Atrapa operatora QA: zapisuje wywołania i zwraca/rzuca zadany wynik."""
+
+    def __init__(self, *, error: ApiError | None = None) -> None:
+        self.calls: list[tuple[str, StageApprovalMessage]] = []
+        self._error = error
+
+    def approve(self, command_id: str, message: StageApprovalMessage) -> CommandStatus:
+        self.calls.append((command_id, message))
+        if self._error is not None:
+            raise self._error
+        return CommandStatus(commandId=command_id, status="READY_TO_SUBMIT")
+
+
+def approval_problem(status: int, code: str) -> ApiError:
+    return ApiError("approval odrzucone", status=status, code=code)
+
+
+def scenario_two_keys() -> Scenario:
+    return Scenario(
+        **{
+            "scenarioVersion": 1,
+            "name": "two-keys",
+            "batchNumber": "B-2026-0007",
+            "station": {"reference": "ST-001"},
+            "seed": 1,
+            "steps": [
+                {"stageId": 0, "expect": {"httpStatus": 202, "nextStage": 1}},
+                {"stageId": 1, "expect": {"httpStatus": 202, "nextStage": 2}},
+                {
+                    "stageId": 2,
+                    "approve": [{"operator": "primary", "expect": {"httpStatus": 200}}],
+                    "expect": {"httpStatus": 202, "nextStage": 3},
+                },
+            ],
+        }
+    )
+
+
+def test_two_keys_flow_calls_approver_for_stage_two() -> None:
+    api, state = projection_api(
+        [projection_response(1), projection_response(2), projection_response(3)]
+    )
+    approver = FakeApprover()
+    runner = runner_with_api(scenario_two_keys(), api, approvers={"primary": approver})
+
+    result = runner.run()
+
+    assert [step.next_stage for step in result.steps] == [1, 2, 3]
+    assert state["posts"] == 3
+    assert len(approver.calls) == 1
+    _, message = approver.calls[0]
+    assert message.batchId == scenario_two_keys().batch_id()
+    assert message.stageId == 2
+    assert message.reportHash.startswith("0x")
+
+
+def test_approve_expected_rejection_is_accepted() -> None:
+    scenario = Scenario(
+        **{
+            "scenarioVersion": 1,
+            "name": "approval-403",
+            "batchNumber": "B-2026-0007",
+            "station": {"reference": "ST-001"},
+            "seed": 1,
+            "steps": [
+                {
+                    "stageId": 0,
+                    "approve": [{"operator": "primary", "expect": {"httpStatus": 403}}],
+                    "expect": {"httpStatus": 202},
+                }
+            ],
+        }
+    )
+    api, state = projection_api([projection_response(0)])
+    approver = FakeApprover(error=approval_problem(403, "FORBIDDEN"))
+    runner = runner_with_api(scenario, api, approvers={"primary": approver})
+
+    result = runner.run()
+
+    assert result.steps[0].status == "ACCEPTED"
+    assert state["posts"] == 1
+    assert len(approver.calls) == 1
+
+
+def test_approve_rejection_when_success_expected_is_error() -> None:
+    api, _ = projection_api(
+        [projection_response(1), projection_response(2), projection_response(3)]
+    )
+    approver = FakeApprover(error=approval_problem(403, "FORBIDDEN"))
+    runner = runner_with_api(scenario_two_keys(), api, approvers={"primary": approver})
+
+    with pytest.raises(RunnerError, match="oczekiwano zapisu"):
+        runner.run()
+
+
+def test_approve_success_when_rejection_expected_is_error() -> None:
+    scenario = Scenario(
+        **{
+            "scenarioVersion": 1,
+            "name": "approval-should-fail",
+            "batchNumber": "B-2026-0007",
+            "station": {"reference": "ST-001"},
+            "seed": 1,
+            "steps": [
+                {
+                    "stageId": 0,
+                    "approve": [{"operator": "primary", "expect": {"httpStatus": 409}}],
+                    "expect": {"httpStatus": 202},
+                }
+            ],
+        }
+    )
+    api, _ = projection_api([projection_response(0)])
+    approver = FakeApprover()  # zwraca sukces (200)
+    runner = runner_with_api(scenario, api, approvers={"primary": approver})
+
+    with pytest.raises(RunnerError, match="przyjęte"):
+        runner.run()
+
+
+def test_missing_approver_is_rejected_after_submit() -> None:
+    api, state = projection_api(
+        [projection_response(1), projection_response(2), projection_response(3)]
+    )
+    runner = runner_with_api(scenario_two_keys(), api)  # brak approvers
+
+    with pytest.raises(RunnerError, match="brak klucza operatora"):
+        runner.run()
+    assert state["posts"] == 3  # etap 2 wysłany, ale approval nie wykonane
+
+
+def test_second_operator_conflict_is_checked() -> None:
+    scenario = Scenario(
+        **{
+            "scenarioVersion": 1,
+            "name": "two-operators",
+            "batchNumber": "B-2026-0007",
+            "station": {"reference": "ST-001"},
+            "seed": 1,
+            "steps": [
+                {
+                    "stageId": 0,
+                    "approve": [
+                        {"operator": "primary", "expect": {"httpStatus": 200}},
+                        {
+                            "operator": "secondary",
+                            "expect": {"httpStatus": 409, "errorCode": "APPROVAL_CONFLICT"},
+                        },
+                    ],
+                    "expect": {"httpStatus": 202},
+                }
+            ],
+        }
+    )
+    api, _ = projection_api([projection_response(0)])
+    primary = FakeApprover()
+    secondary = FakeApprover(error=approval_problem(409, "APPROVAL_CONFLICT"))
+    runner = runner_with_api(
+        scenario, api, approvers={"primary": primary, "secondary": secondary}
+    )
+
+    runner.run()
+
+    assert len(primary.calls) == 1
+    assert len(secondary.calls) == 1
+
+
+def test_resume_step_submits_a_new_report() -> None:
+    api, state = projection_api([projection_response(1)])
+    runner = runner_with_api(scenario("ebike-resume-after-rejected"), api)
+
+    result = runner.run()
+
+    assert [step.stage_id for step in result.steps] == [0, 0]
+    assert state["posts"] == 2
+    assert result.steps[1].next_stage == 1
+
+
+def test_completed_expectation_waits_for_projection() -> None:
+    scenario = Scenario(
+        **{
+            "scenarioVersion": 1,
+            "name": "last-stage",
+            "batchNumber": "B-2026-0007",
+            "station": {"reference": "ST-001"},
+            "seed": 1,
+            "steps": [{"stageId": 0, "expect": {"httpStatus": 202, "completed": True}}],
+        }
+    )
+    api, state = projection_api([projection_response(0, completed=True)])
+    runner = runner_with_api(scenario, api)
+
+    result = runner.run()
+
+    assert result.steps[0].status == "ACCEPTED"
+    assert state["posts"] == 1
+
+
+def test_completed_expectation_times_out() -> None:
+    scenario = Scenario(
+        **{
+            "scenarioVersion": 1,
+            "name": "last-stage",
+            "batchNumber": "B-2026-0007",
+            "station": {"reference": "ST-001"},
+            "seed": 1,
+            "steps": [{"stageId": 0, "expect": {"httpStatus": 202, "completed": True}}],
+        }
+    )
+    api, _ = projection_api([projection_response(0, completed=False)])
+    runner = runner_with_api(scenario, api, poll_attempts=2)
+
+    with pytest.raises(RunnerError, match="zakończona"):
+        runner.run()

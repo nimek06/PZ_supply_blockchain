@@ -233,3 +233,123 @@ def test_start_stage_out_of_range_is_rejected(tmp_path: Path) -> None:
     data["startStage"] = 5
     with pytest.raises(ScenarioError):
         load_scenario(write_scenario(tmp_path, data))
+
+
+# --- approve / resume / completed (tydzień 6) ----------------------------------
+
+
+def test_action_defaults_to_submit_and_approve_is_none(tmp_path: Path) -> None:
+    scenario = load_scenario(write_scenario(tmp_path, base_scenario()))
+    assert scenario.steps[0].action == "submit"
+    assert scenario.steps[0].approve is None
+
+
+def test_resume_step_may_repeat_a_stage(tmp_path: Path) -> None:
+    data = base_scenario()
+    data["steps"] = [
+        {"stageId": 0, "forceQaFail": True, "expect": {"httpStatus": 202}},
+        {"stageId": 0, "action": "resume", "expect": {"httpStatus": 202, "nextStage": 1}},
+    ]
+    scenario = load_scenario(write_scenario(tmp_path, data))
+    assert scenario.steps[1].action == "resume"
+
+
+def test_resume_step_does_not_advance_the_submit_sequence(tmp_path: Path) -> None:
+    data = base_scenario()
+    data["steps"] = [
+        {"stageId": 0, "forceQaFail": True, "expect": {"httpStatus": 202}},
+        {"stageId": 0, "action": "resume", "expect": {"httpStatus": 202, "nextStage": 1}},
+        {"stageId": 1, "expect": {"httpStatus": 202, "nextStage": 2}},
+    ]
+    scenario = load_scenario(write_scenario(tmp_path, data))
+    assert [step.action for step in scenario.steps] == ["submit", "resume", "submit"]
+
+
+def test_unknown_action_is_rejected(tmp_path: Path) -> None:
+    data = base_scenario()
+    data["steps"][0]["action"] = "cancel"
+    with pytest.raises(ScenarioError):
+        load_scenario(write_scenario(tmp_path, data))
+
+
+def test_approve_attempts_are_parsed(tmp_path: Path) -> None:
+    data = base_scenario()
+    data["steps"] = [
+        {"stageId": 0, "expect": {"httpStatus": 202, "nextStage": 1}},
+        {"stageId": 1, "expect": {"httpStatus": 202, "nextStage": 2}},
+        {
+            "stageId": 2,
+            "approve": [{"operator": "secondary", "expect": {"httpStatus": 409, "errorCode": "APPROVAL_CONFLICT"}}],
+            "expect": {"httpStatus": 202, "nextStage": 3},
+        },
+    ]
+    scenario = load_scenario(write_scenario(tmp_path, data))
+    attempt = scenario.steps[2].approve[0]
+    assert attempt.operator == "secondary"
+    assert attempt.expect.httpStatus == 409
+    assert attempt.expect.errorCode == "APPROVAL_CONFLICT"
+
+
+def test_approve_defaults_to_primary_and_200(tmp_path: Path) -> None:
+    data = base_scenario()
+    data["steps"] = [{"stageId": 0, "approve": [{}], "expect": {"httpStatus": 202}}]
+    scenario = load_scenario(write_scenario(tmp_path, data))
+    attempt = scenario.steps[0].approve[0]
+    assert attempt.operator == "primary"
+    assert attempt.expect.httpStatus == 200
+
+
+def test_approve_on_negative_step_is_rejected(tmp_path: Path) -> None:
+    data = base_scenario()
+    data["steps"] = [
+        {
+            "stageId": 2,
+            "approve": [{"expect": {"httpStatus": 403}}],
+            "expect": {"httpStatus": 422, "errorCode": "PROFILE_VIOLATION"},
+        }
+    ]
+    with pytest.raises(ScenarioError):
+        load_scenario(write_scenario(tmp_path, data))
+
+
+def test_approve_operator_must_be_primary_or_secondary(tmp_path: Path) -> None:
+    data = base_scenario()
+    data["steps"] = [
+        {"stageId": 0, "approve": [{"operator": "third"}], "expect": {"httpStatus": 202}}
+    ]
+    with pytest.raises(ScenarioError):
+        load_scenario(write_scenario(tmp_path, data))
+
+
+def test_completed_expectation_is_parsed(tmp_path: Path) -> None:
+    data = base_scenario()
+    data["steps"] = [{"stageId": 0, "expect": {"httpStatus": 202, "completed": True}}]
+    scenario = load_scenario(write_scenario(tmp_path, data))
+    assert scenario.steps[0].expect.completed is True
+
+
+def test_shipped_two_keys_scenario_loads() -> None:
+    scenario = load_scenario(default_scenarios_directory() / "ebike-two-keys.yaml")
+    assert [step.stageId for step in scenario.steps] == [0, 1, 2, 3]
+    assert scenario.steps[2].approve is not None
+    assert scenario.steps[2].approve[0].operator == "primary"
+    assert scenario.steps[3].expect.completed is True
+
+
+def test_shipped_resume_scenario_loads() -> None:
+    scenario = load_scenario(
+        default_scenarios_directory() / "ebike-resume-after-rejected.yaml"
+    )
+    assert scenario.steps[0].forceQaFail is True
+    assert scenario.steps[1].action == "resume"
+
+
+def test_shipped_negative_approval_scenarios_load() -> None:
+    directory = default_scenarios_directory()
+    same = load_scenario(directory / "ebike-approval-same-address.yaml")
+    assert same.steps[0].approve[0].expect.httpStatus == 403
+    two = load_scenario(directory / "ebike-approval-two-operators.yaml")
+    assert two.steps[0].approve[1].operator == "secondary"
+    assert two.steps[0].approve[1].expect.errorCode == "APPROVAL_CONFLICT"
+    expired = load_scenario(directory / "ebike-approval-expired.yaml")
+    assert expired.steps[0].approve[0].expect.httpStatus == 410
