@@ -6,8 +6,11 @@ CLI obsługuje ``--help``, ``--version``, ``--export-signature-vector``,
 (poprawne raporty etapów 0-3), ``--export-certificate-negatives``
 (wygasły i niezaufany wystawca), ``--station-key-out`` (generowanie
 klucza stacji) i ``--issue-certificate`` (wystawienie certyfikatu kluczem
-wystawcy z ``--issuer-key-env``). Opcje trybu, scenariusza, adresu backendu, seeda
-i klienta API dochodzą w kolejnych zadaniach. Uruchomienie bez argumentów jest
+wystawcy z ``--issuer-key-env``). Tryb ``--scenario`` uruchamia scenariusz YAML
+(stacja), a ``--approve-candidate`` to komenda operatora QA: podpis
+``StageApproval`` kluczem ``--qa-key`` i ``POST .../approval``. Kroki ``approve``
+w scenariuszu używają ``--qa-key``/``--qa-key-alt`` (dwóch operatorów), a ``resume``
+ponawia etap według reguły zastępowania. Klient API dochodzi w kolejnych zadaniach. Uruchomienie bez argumentów jest
 błędem użycia (kod 2), a nie cichym "poprawnym" zakończeniem.
 
 Klucza prywatnego nie wypisujemy nigdy: logi podają tylko adresy i ścieżki.
@@ -169,6 +172,26 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--certificate", metavar="PATH", help="plik certyfikatu stacji (JSON)")
     parser.add_argument(
+        "--qa-key",
+        metavar="PATH",
+        help="plik klucza operatora QA (0600, poza repozytorium) do kroków approve",
+    )
+    parser.add_argument(
+        "--qa-key-env",
+        metavar="NAME",
+        help="zmienna środowiskowa, której wartość to ścieżka do pliku klucza operatora QA",
+    )
+    parser.add_argument(
+        "--qa-key-alt",
+        metavar="PATH",
+        help="drugi plik klucza operatora QA (scenariusz dwóch operatorów, 409)",
+    )
+    parser.add_argument(
+        "--approve-candidate",
+        metavar="COMMAND_ID",
+        help="tryb approve: zatwierdź kandydata QA o podanym commandId (wymaga --qa-key)",
+    )
+    parser.add_argument(
         "--batch-number",
         metavar="B-RRRR-NNNN",
         help="nadpisz numer partii ze scenariusza (np. numer nadany przez backend)",
@@ -329,6 +352,63 @@ def _certificate_mode(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _resolve_qa_key_path(args: argparse.Namespace) -> str | None:
+    """Ścieżka pliku klucza operatora QA: `--qa-key` albo wartość `--qa-key-env`."""
+    if args.qa_key:
+        return args.qa_key
+    if args.qa_key_env:
+        return os.environ.get(args.qa_key_env, "").strip() or None
+    return None
+
+
+def _scenario_uses_approval(scenario: object) -> tuple[bool, bool]:
+    """Zwraca, czy scenariusz używa kroku `approve` i czy sięga po `secondary`.
+
+    `secondary` to drugi operator QA (`--qa-key-alt`) - scenariusz używa go do
+    sprawdzenia konfliktu approval (`409 APPROVAL_CONFLICT`).
+    """
+    uses_approve = False
+    uses_secondary = False
+    for step in scenario.steps:
+        if step.approve:
+            uses_approve = True
+            if any(attempt.operator == "secondary" for attempt in step.approve):
+                uses_secondary = True
+    return uses_approve, uses_secondary
+
+
+def _describe_step(step: object) -> str:
+    """Krótki opis trybu kroku do planu `--dry-run` (qa-fail, resume, approve, ...)."""
+    parts: list[str] = []
+    if step.action == "resume":
+        parts.append("resume")
+    if step.forceQaFail:
+        parts.append("qa-fail")
+    if step.approve:
+        attempts = ", ".join(f"{a.operator}:{a.expect.httpStatus}" for a in step.approve)
+        parts.append(f"approve[{attempts}]")
+    return " ".join(parts) if parts else "qa-pass"
+
+
+def _build_qa_operator(base_url: str, timeout: float, key_path: str, domain: object) -> tuple:
+    """Buduje operatora QA: logowanie SIWE, a potem klient uwierzytelniony tokenem.
+
+    Zwraca `(QaOperator, SimulatorApiClient)`; klienta trzeba zamknąć po użyciu.
+    Token żyje tylko w pamięci. Klucz operatora jest osobny od klucza stacji.
+    """
+    from pathlib import Path
+
+    from supply_chain_simulator.approval import QaOperator, login_operator
+    from supply_chain_simulator.client import SimulatorApiClient
+    from supply_chain_simulator.identity import load_operator_key
+
+    operator_key = load_operator_key(Path(key_path))
+    with SimulatorApiClient(base_url, timeout=timeout) as login_client:
+        token = login_operator(login_client, operator_key)
+    authenticated = SimulatorApiClient(base_url, token=token, timeout=timeout)
+    return QaOperator(authenticated, operator_key, domain), authenticated
+
+
 def _run_mode(args: argparse.Namespace) -> int:
     """Uruchamia scenariusz: konfiguracja, klucz/certyfikat stacji, runner, raport."""
     from pathlib import Path
@@ -342,7 +422,7 @@ def _run_mode(args: argparse.Namespace) -> int:
         load_certificate,
         load_station_key,
     )
-    from supply_chain_simulator.runner import Runner, RunnerError
+    from supply_chain_simulator.runner import Runner, RunnerError, domain_for
     from supply_chain_simulator.scenario import ScenarioError, load_scenario, override_batch_number
 
     required = [
@@ -381,6 +461,23 @@ def _run_mode(args: argparse.Namespace) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_FAILURE
 
+    uses_approve, uses_secondary = _scenario_uses_approval(scenario)
+    qa_primary_path = _resolve_qa_key_path(args)
+
+    if uses_approve and not qa_primary_path:
+        print(
+            "error: scenariusz używa kroku approve - podaj --qa-key albo --qa-key-env",
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
+    if uses_secondary and not args.qa_key_alt:
+        print("error: scenariusz używa drugiego operatora - podaj --qa-key-alt", file=sys.stderr)
+        return EXIT_USAGE
+    for label, path in (("--qa-key", qa_primary_path), ("--qa-key-alt", args.qa_key_alt)):
+        if path and not Path(path).is_file():
+            print(f"error: brak pliku klucza operatora QA ({label}): {path}", file=sys.stderr)
+            return EXIT_FAILURE
+
     if args.dry_run:
         print(
             f"[dry-run] scenariusz {scenario.name}: partia {scenario.batchNumber} "
@@ -388,10 +485,22 @@ def _run_mode(args: argparse.Namespace) -> int:
         )
         print(f"  stacja {scenario.station.reference}: {station_key.address} (klucz i certyfikat OK)")
         print(f"  chainId {args.chain_id}, verifyingContract {args.verifying_contract}")
+        if uses_approve:
+            primary = "tak" if qa_primary_path else "brak"
+            secondary = "tak" if args.qa_key_alt else "brak"
+            print(f"  operator QA: primary={primary}, secondary={secondary}")
         for step in scenario.steps:
-            mode = "qa-fail" if step.forceQaFail else "qa-pass"
             outcome = f", outcome {step.expect.outcome}" if step.expect.outcome else ""
-            print(f"  etap {step.stageId}: {mode} -> HTTP {step.expect.httpStatus}{outcome}")
+            next_stage = (
+                f", nextStage {step.expect.nextStage}"
+                if step.expect.nextStage is not None
+                else ""
+            )
+            completed = ", completed" if step.expect.completed else ""
+            print(
+                f"  etap {step.stageId} [{_describe_step(step)}]: "
+                f"-> HTTP {step.expect.httpStatus}{outcome}{next_stage}{completed}"
+            )
         return EXIT_OK
 
     try:
@@ -412,7 +521,28 @@ def _run_mode(args: argparse.Namespace) -> int:
 
     api = SimulatorApiClient(config.backend_url, token=config.token, timeout=config.timeout)
     chain = ChainReader(config.rpc_url, config.verifying_contract, timeout=config.timeout)
+    qa_clients: list[SimulatorApiClient] = []
+    approvers: dict[str, object] = {}
     try:
+        if uses_approve:
+            # Logujemy operatora QA (SIWE) i trzymamy token tylko w pamięci.
+            domain = domain_for(config.chain_id, config.verifying_contract)
+            primary, primary_client = _build_qa_operator(
+                config.backend_url, config.timeout, qa_primary_path, domain
+            )
+            approvers["primary"] = primary
+            qa_clients.append(primary_client)
+            print(f"  operator QA primary: {primary.address} (zalogowany)", file=sys.stderr)
+            if uses_secondary:
+                secondary, alt_client = _build_qa_operator(
+                    config.backend_url, config.timeout, args.qa_key_alt, domain
+                )
+                approvers["secondary"] = secondary
+                qa_clients.append(alt_client)
+                print(
+                    f"  operator QA secondary: {secondary.address} (zalogowany)",
+                    file=sys.stderr,
+                )
         result = Runner(
             config=config,
             scenario=scenario,
@@ -422,13 +552,16 @@ def _run_mode(args: argparse.Namespace) -> int:
             chain=chain,
             poll_attempts=args.wait_attempts,
             poll_interval=args.wait_interval,
+            approvers=approvers,
         ).run()
-    except (RunnerError, ApiError) as exc:
+    except (RunnerError, ApiError, IdentityError) as exc:
         print(f"error: przebieg nie powiódł się: {exc}", file=sys.stderr)
         return EXIT_FAILURE
     finally:
         api.close()
         chain.close()
+        for client in qa_clients:
+            client.close()
 
     print(f"scenariusz {result.scenario}: partia {result.batch_id} ({len(result.steps)} kroki)")
     for step in result.steps:
@@ -439,6 +572,95 @@ def _run_mode(args: argparse.Namespace) -> int:
             f"  etap {step.stage_id}: qaPassed={step.qa_passed} status={step.status} "
             f"outcome={step.outcome} nextStage={step.next_stage}{extra}"
         )
+    return EXIT_OK
+
+
+def _approve_mode(args: argparse.Namespace) -> int:
+    """Tryb approve: operator QA zatwierdza kandydata o podanym `commandId`.
+
+    Wykonuje SIWE login kluczem QA, odczytuje kandydata (`GET /qa/candidates/{id}`),
+    podpisuje `StageApproval` dokładnie dla `(batchId, stageId, reportHash)` i
+    `approvalDeadlineSuggested`, a potem wysyła `POST .../approval`. Operator nie
+    płaci gazu. Nic nie zapisujemy w bazie ręcznie - approval zapisuje backend.
+    """
+    from pathlib import Path
+
+    from supply_chain_simulator.approval import QaOperator, login_operator
+    from supply_chain_simulator.client import ApiError, SimulatorApiClient
+    from supply_chain_simulator.identity import IdentityError, load_operator_key
+    from supply_chain_simulator.models import StageApprovalMessage
+    from supply_chain_simulator.runner import domain_for
+
+    qa_key_path = _resolve_qa_key_path(args)
+    required = [
+        ("--backend-url", args.backend_url),
+        ("--verifying-contract", args.verifying_contract),
+        ("--qa-key/--qa-key-env", qa_key_path),
+    ]
+    missing = [name for name, value in required if not value]
+    if missing:
+        print(
+            "error: tryb --approve-candidate wymaga argumentów: " + ", ".join(missing),
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
+    if not Path(qa_key_path).is_file():
+        print(f"error: brak pliku klucza operatora QA: {qa_key_path}", file=sys.stderr)
+        return EXIT_FAILURE
+
+    try:
+        operator_key = load_operator_key(Path(qa_key_path))
+        with SimulatorApiClient(args.backend_url, timeout=args.timeout) as login_client:
+            token = login_operator(login_client, operator_key)
+        api = SimulatorApiClient(args.backend_url, token=token, timeout=args.timeout)
+    except (IdentityError, ApiError) as exc:
+        print(f"error: logowanie operatora QA nie powiodło się: {exc}", file=sys.stderr)
+        return EXIT_FAILURE
+
+    domain = domain_for(args.chain_id, args.verifying_contract)
+    operator = QaOperator(api, operator_key, domain)
+    try:
+        candidate = api.get_qa_candidate(args.approve_candidate)
+        if (
+            candidate.batchId is None
+            or candidate.stageId is None
+            or candidate.reportHash is None
+        ):
+            print(
+                "error: kandydat nie zawiera batchId/stageId/reportHash",
+                file=sys.stderr,
+            )
+            return EXIT_FAILURE
+        deadline = (
+            candidate.approvalDeadlineSuggested
+            if candidate.approvalDeadlineSuggested is not None
+            else candidate.deadline
+        )
+        if deadline is None:
+            print(
+                "error: kandydat nie zawiera approvalDeadlineSuggested ani deadline",
+                file=sys.stderr,
+            )
+            return EXIT_FAILURE
+        status = operator.approve(
+            args.approve_candidate,
+            StageApprovalMessage(
+                batchId=candidate.batchId,
+                stageId=candidate.stageId,
+                reportHash=candidate.reportHash,
+                deadline=deadline,
+            ),
+        )
+    except (ApiError, ValueError) as exc:
+        print(f"error: approval nie powiodło się: {exc}", file=sys.stderr)
+        return EXIT_FAILURE
+    finally:
+        api.close()
+
+    print(
+        f"approval zapisane dla {operator.address}: command {status.commandId} "
+        f"status={status.status} outcome={status.outcome}"
+    )
     return EXIT_OK
 
 
@@ -530,6 +752,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"zapisano {label}: {path}")
         return EXIT_OK
 
+    if args.approve_candidate is not None:
+        return _approve_mode(args)
     if args.scenario is not None:
         return _run_mode(args)
     if args.station_key_out is not None:
