@@ -149,6 +149,16 @@ def load_station_key(path: Path) -> StationKeyFile:
     return StationKeyFile(address=address, private_key=private_key, path=target)
 
 
+def load_operator_key(path: Path) -> StationKeyFile:
+    """Wczytuje klucz operatora zmiany (format jak klucz stacji: address + privateKey).
+
+    Operator QA to konto o adresie **różnym** od stacji; plik ma te same reguły co
+    klucz stacji (0600, poza repozytorium). To nie jest klucz wystawcy certyfikatu
+    (ten czytamy ze zmiennej środowiskowej `--issuer-key-env`).
+    """
+    return load_station_key(path)
+
+
 def load_certificate(path: Path) -> StationCertificate:
     """Wczytuje certyfikat stacji z pliku JSON (obwiednia z payloadem i podpisem)."""
     target = path.expanduser()
