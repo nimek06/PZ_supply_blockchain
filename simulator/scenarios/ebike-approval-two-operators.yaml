@@ -1,0 +1,24 @@
+scenarioVersion: 1
+name: ebike-approval-two-operators
+description: >-
+  Dwóch operatorów QA dla jednego kandydata. Pierwszy (`primary`, `--qa-key`)
+  zatwierdza (`200`), drugi (`secondary`, `--qa-key-alt`) przy ważnym approval
+  dostaje konflikt (`409`, `APPROVAL_CONFLICT`). Wymaga backendu z approve (W6-04);
+  to przypadek współbieżny - deterministyczne pokrycie jest w testach backendu (W6-11).
+batchNumber: B-2026-0001
+station:
+  reference: ST-001
+seed: 20261207
+startStage: 2
+steps:
+  - stageId: 2
+    approve:
+      - operator: primary
+        expect:
+          httpStatus: 200
+      - operator: secondary
+        expect:
+          httpStatus: 409
+          errorCode: APPROVAL_CONFLICT
+    expect:
+      httpStatus: 202

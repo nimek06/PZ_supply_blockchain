@@ -1,0 +1,22 @@
+scenarioVersion: 1
+name: ebike-approval-expired
+description: >-
+  Wygasły kandydat. Approval po minięciu `approvalDeadline` musi zostać odrzucone
+  (`410`, `CANDIDATE_EXPIRED`). Wymaga backendu z approve (W6-04) i kandydata,
+  którego deadline już minął (worker oznaczył polecenie jako FAILED). Scenariusz
+  jest do użycia na żywo; deterministyczne pokrycie wygaśnięcia jest w testach
+  kontraktu/backendu (W6-03/W6-11).
+batchNumber: B-2026-0001
+station:
+  reference: ST-001
+seed: 20261207
+startStage: 2
+steps:
+  - stageId: 2
+    approve:
+      - operator: primary
+        expect:
+          httpStatus: 410
+          errorCode: CANDIDATE_EXPIRED
+    expect:
+      httpStatus: 202

@@ -1,0 +1,20 @@
+scenarioVersion: 1
+name: ebike-approval-same-address
+description: >-
+  Adres operatora QA równy adresowi stacji. Zgłoszenie etapu 2 (kontrola) jest
+  przyjęte (`202`, kandydat WAITING_FOR_QA), ale approval tego samego adresu musi
+  zostać odrzucone (`403`). Uruchom z `--qa-key` wskazującym klucz STACJI, żeby
+  operator == stacja (kontrakt wymaga różnych adresów). Wymaga backendu z approve (W6-04).
+batchNumber: B-2026-0001
+station:
+  reference: ST-001
+seed: 20261207
+startStage: 2
+steps:
+  - stageId: 2
+    approve:
+      - operator: primary
+        expect:
+          httpStatus: 403
+    expect:
+      httpStatus: 202
