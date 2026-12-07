@@ -10,6 +10,7 @@ public record StageHistoryEntry(
         String transactionHash,
         long blockNumber,
         String blockHash,
+        long blockTimestamp,
         long transactionIndex,
         long logIndex) {
 }

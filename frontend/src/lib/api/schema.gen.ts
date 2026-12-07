@@ -440,6 +440,8 @@ export interface components {
             qaOperator?: components["schemas"]["Address"] | null;
             txHash: components["schemas"]["Bytes32"];
             blockNumber: number;
+            /** @description Znacznik czasu bloku zdarzenia z łańcucha (Unix seconds) */
+            blockTimestamp: components["schemas"]["UnixSeconds"];
             txIndex?: number;
             logIndex: number;
             confirmations: number;

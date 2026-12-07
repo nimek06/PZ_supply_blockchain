@@ -10,6 +10,7 @@ public record HistoryEntryResponse(
         String qaOperator,
         String txHash,
         long blockNumber,
+        long blockTimestamp,
         long txIndex,
         long logIndex,
         long confirmations,

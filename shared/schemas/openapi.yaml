@@ -727,7 +727,7 @@ components:
           description: true, gdy indexer nie nadąża lub RPC jest niedostępne
     HistoryEntry:
       type: object
-      required: [stageId, stageCode, outcome, reportHash, cid, station, txHash, blockNumber, logIndex, confirmations, confirmed]
+      required: [stageId, stageCode, outcome, reportHash, cid, station, txHash, blockNumber, blockTimestamp, logIndex, confirmations, confirmed]
       properties:
         stageId: { $ref: '#/components/schemas/StageId' }
         stageCode: { $ref: '#/components/schemas/StageCode' }
@@ -744,6 +744,9 @@ components:
           description: '`null` (adres zerowy w zdarzeniu) dla etapów bez bramki i dla REJECTED'
         txHash: { $ref: '#/components/schemas/Bytes32' }
         blockNumber: { type: integer, minimum: 0 }
+        blockTimestamp:
+          allOf: [{ $ref: '#/components/schemas/UnixSeconds' }]
+          description: Znacznik czasu bloku zdarzenia z łańcucha (Unix seconds)
         txIndex: { type: integer, minimum: 0 }
         logIndex: { type: integer, minimum: 0 }
         confirmations: { type: integer, minimum: 0 }
