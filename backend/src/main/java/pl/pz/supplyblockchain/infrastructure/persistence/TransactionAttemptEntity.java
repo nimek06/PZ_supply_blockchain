@@ -59,6 +59,9 @@ class TransactionAttemptEntity {
     @Column(name = "receipt_status", length = 16)
     private TransactionReceiptStatus receiptStatus;
 
+    @Column(name = "send_rejected_at")
+    private Instant sendRejectedAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -81,6 +84,7 @@ class TransactionAttemptEntity {
         entity.receiptBlock = attempt.receiptBlock();
         entity.receiptBlockHash = attempt.receiptBlockHash();
         entity.receiptStatus = attempt.receiptStatus();
+        entity.sendRejectedAt = attempt.sendRejectedAt();
         entity.createdAt = attempt.createdAt();
         return entity;
     }
@@ -89,6 +93,6 @@ class TransactionAttemptEntity {
         return new TransactionAttempt(
                 id, commandId, relayerAddress, txNonce, txHash, signedTx, calldataHash,
                 maxPriorityFeePerGas, maxFeePerGas, gasLimit, broadcastAt,
-                receiptBlock, receiptBlockHash, receiptStatus, createdAt);
+                receiptBlock, receiptBlockHash, receiptStatus, sendRejectedAt, createdAt);
     }
 }

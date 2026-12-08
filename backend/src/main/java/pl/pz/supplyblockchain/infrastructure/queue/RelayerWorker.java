@@ -21,6 +21,9 @@ import pl.pz.supplyblockchain.application.ports.RelayerTransactionException;
 import pl.pz.supplyblockchain.application.ports.ReportStorage;
 import pl.pz.supplyblockchain.application.ports.ReportStorageException;
 import pl.pz.supplyblockchain.application.ports.RetryCounterRepository;
+import pl.pz.supplyblockchain.application.ports.RoleRegistry;
+import pl.pz.supplyblockchain.application.ports.QaApprovalRepository;
+import pl.pz.supplyblockchain.application.ports.StageCompletionVerifier;
 import pl.pz.supplyblockchain.application.ports.StationCertificateRepository;
 import pl.pz.supplyblockchain.application.ports.StationCertificateVerifier;
 import pl.pz.supplyblockchain.application.ports.StationRegistryException;
@@ -32,6 +35,12 @@ import pl.pz.supplyblockchain.application.ports.WorkerCommandPayload;
 import pl.pz.supplyblockchain.config.RelayerWorkerProperties;
 import pl.pz.supplyblockchain.domain.CommandStatus;
 import pl.pz.supplyblockchain.domain.CommandType;
+import pl.pz.supplyblockchain.domain.DomainException;
+import pl.pz.supplyblockchain.domain.ErrorCode;
+import pl.pz.supplyblockchain.domain.QaApproval;
+import pl.pz.supplyblockchain.domain.Role;
+import pl.pz.supplyblockchain.domain.SignatureVerification;
+import pl.pz.supplyblockchain.domain.StageApprovalMessage;
 import pl.pz.supplyblockchain.domain.StageCommand;
 import pl.pz.supplyblockchain.domain.StationCertificate;
 import pl.pz.supplyblockchain.domain.StationIdentityVerification;
@@ -57,6 +66,9 @@ public class RelayerWorker {
     private final ReportStorage reportStorage;
     private final StationCertificateRepository certificateRepository;
     private final StationCertificateVerifier certificateVerifier;
+    private final QaApprovalRepository approvalRepository;
+    private final StageCompletionVerifier approvalVerifier;
+    private final RoleRegistry roleRegistry;
     private final RelayerChainGateway chainGateway;
     private final ConfirmedBlockTimeSource confirmedBlockTime;
     private final RelayerTransactionSender sender;
@@ -74,6 +86,9 @@ public class RelayerWorker {
             ReportStorage reportStorage,
             StationCertificateRepository certificateRepository,
             StationCertificateVerifier certificateVerifier,
+            QaApprovalRepository approvalRepository,
+            StageCompletionVerifier approvalVerifier,
+            RoleRegistry roleRegistry,
             RelayerChainGateway chainGateway,
             ConfirmedBlockTimeSource confirmedBlockTime,
             RelayerTransactionSender sender,
@@ -89,6 +104,9 @@ public class RelayerWorker {
         this.reportStorage = reportStorage;
         this.certificateRepository = certificateRepository;
         this.certificateVerifier = certificateVerifier;
+        this.approvalRepository = approvalRepository;
+        this.approvalVerifier = approvalVerifier;
+        this.roleRegistry = roleRegistry;
         this.chainGateway = chainGateway;
         this.confirmedBlockTime = confirmedBlockTime;
         this.sender = sender;
@@ -200,7 +218,7 @@ public class RelayerWorker {
             throw permanent("BATCH_NUMBER_MISSING", "batch number is missing");
         }
         preflightCreateBatch(current);
-        sender.send(current, null, leaseOwner(), now);
+        sender.send(current, null, null, leaseOwner(), now);
     }
 
     private void processStage(StageCommand command, Instant now) {
@@ -237,22 +255,26 @@ public class RelayerWorker {
             }
         }
 
+        QaApproval approval = null;
         if (current.status() == CommandStatus.READY_TO_SUBMIT && needsQaApproval(current)) {
-            lifecycleRepository.transition(
-                    current.id(), leaseOwner(), CommandStatus.READY_TO_SUBMIT,
-                    CommandStatus.WAITING_FOR_QA, null, null, null, null, now);
-            return;
+            approval = approvalRepository.findActiveByCommandId(current.id()).orElse(null);
+            if (approval == null) {
+                lifecycleRepository.transition(
+                        current.id(), leaseOwner(), CommandStatus.READY_TO_SUBMIT,
+                        CommandStatus.WAITING_FOR_QA, null, null, null, null, now);
+                return;
+            }
         }
 
         if (current.status() == CommandStatus.READY_TO_SUBMIT) {
-            preflightStage(current);
+            preflightStage(current, approval);
             if (payload.stationSignature() == null || payload.stationSignature().isBlank()) {
                 throw permanent("STATION_SIGNATURE_MISSING", "station signature is missing");
             }
             if (current.cid() == null || current.cid().isBlank()) {
                 throw permanent("CID_MISSING", "report CID is missing before send");
             }
-            sender.send(current, payload.stationSignature(), leaseOwner(), now);
+            sender.send(current, payload.stationSignature(), approval, leaseOwner(), now);
         }
     }
 
@@ -285,7 +307,7 @@ public class RelayerWorker {
         }
     }
 
-    private void preflightStage(StageCommand command) {
+    private void preflightStage(StageCommand command, QaApproval approval) {
         if (command.batchId() == null || command.stageId() == null || command.deadline() == null
                 || command.stationAddress() == null || command.stationCertificateId() == null
                 || command.reportHash() == null) {
@@ -314,6 +336,43 @@ public class RelayerWorker {
                 certificate.certificateJson(), command.stationAddress(), command.stageId());
         if (!verification.accepted()) {
             throw permanent(certificateFailureCode(verification.reason()), "station is not active");
+        }
+        if (needsQaApproval(command)) {
+            preflightQaApproval(command, approval, confirmedNow);
+        }
+    }
+
+    private void preflightQaApproval(StageCommand command, QaApproval approval, long confirmedNow) {
+        if (approval == null) {
+            throw permanent("APPROVAL_MISSING", "QA approval is missing");
+        }
+        if (confirmedNow > approval.approvalDeadline()) {
+            throw permanent("APPROVAL_EXPIRED", "QA approval has expired");
+        }
+
+        SignatureVerification verification;
+        try {
+            verification = approvalVerifier.verifyApproval(
+                    new StageApprovalMessage(
+                            command.batchId(),
+                            command.stageId(),
+                            command.reportHash(),
+                            approval.approvalDeadline()),
+                    approval.signature());
+        } catch (DomainException exception) {
+            throw permanent(exception.code().name(), "QA approval signature is invalid");
+        }
+        String operator = verification.signerAddress();
+        if (!operator.equalsIgnoreCase(approval.operatorAddress())) {
+            throw permanent(
+                    "APPROVAL_OPERATOR_MISMATCH", "approval signer differs from the stored operator");
+        }
+        if (operator.equalsIgnoreCase(command.stationAddress())) {
+            throw permanent(
+                    "SAME_STATION_AND_OPERATOR", "approval operator must differ from the station");
+        }
+        if (!roleRegistry.rolesOf(operator).contains(Role.QA_INSPECTOR_ROLE)) {
+            throw permanent("ROLE_MISSING", "QA_INSPECTOR_ROLE is required");
         }
     }
 
@@ -352,7 +411,10 @@ public class RelayerWorker {
                     || exception instanceof StationRegistryException
                     || exception instanceof RelayerTransactionException) {
                 retry(commandId, now);
-            } else if (exception instanceof pl.pz.supplyblockchain.domain.DomainException) {
+            } else if (exception instanceof DomainException domain
+                    && domain.code() == ErrorCode.DEPENDENCY_UNAVAILABLE) {
+                retry(commandId, now);
+            } else if (exception instanceof DomainException) {
                 fail(commandId, "COMMAND_INVALID", now);
             } else {
                 LOG.error("unexpected relayer failure for command {}", commandId, exception);

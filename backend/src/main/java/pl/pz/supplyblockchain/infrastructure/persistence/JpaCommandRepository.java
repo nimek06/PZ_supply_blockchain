@@ -39,6 +39,14 @@ public class JpaCommandRepository implements CommandRepository {
 
     @Override
     @Transactional(readOnly = true)
+    public Optional<StageCommand> findById(DeploymentId deploymentId, UUID id) {
+        return repository.findByIdAndChainIdAndContractAddress(
+                        id, deploymentId.chainId(), deploymentId.contractAddress())
+                .map(StageCommandEntity::toDomain);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Optional<StageCommand> findBySignedPayloadDigest(DeploymentId deploymentId, String digest) {
         return repository.findByChainIdAndContractAddressAndSignedPayloadDigest(
                         deploymentId.chainId(), deploymentId.contractAddress(), digest)

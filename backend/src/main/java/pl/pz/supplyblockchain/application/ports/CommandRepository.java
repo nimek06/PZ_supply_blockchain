@@ -10,6 +10,8 @@ public interface CommandRepository {
 
     Optional<StageCommand> findById(UUID id);
 
+    Optional<StageCommand> findById(DeploymentId deploymentId, UUID id);
+
     Optional<StageCommand> findBySignedPayloadDigest(DeploymentId deploymentId, String digest);
 
     Optional<StageCommand> findLatestStageCommand(DeploymentId deploymentId, String batchId, int stageId);

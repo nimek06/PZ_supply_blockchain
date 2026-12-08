@@ -17,6 +17,7 @@ import pl.pz.supplyblockchain.config.ChainProperties;
 import pl.pz.supplyblockchain.config.RelayerProperties;
 import pl.pz.supplyblockchain.config.RelayerWorkerProperties;
 import pl.pz.supplyblockchain.domain.CommandStatus;
+import pl.pz.supplyblockchain.domain.QaApproval;
 import pl.pz.supplyblockchain.domain.StageCommand;
 import pl.pz.supplyblockchain.domain.TransactionAttempt;
 
@@ -68,12 +69,13 @@ public class RelayerTransactionSender {
     public synchronized TransactionAttempt send(
             StageCommand command,
             String stationSignature,
+            QaApproval approval,
             String leaseOwner,
             Instant now) {
         if (command == null || command.status() != CommandStatus.READY_TO_SUBMIT) {
             throw new IllegalArgumentException("a READY_TO_SUBMIT command is required");
         }
-        String calldata = calldata(command, stationSignature);
+        String calldata = calldata(command, stationSignature, approval);
         String from = credentials.getAddress();
 
         BigInteger nonce = gateway.pendingNonce(from);
@@ -111,11 +113,20 @@ public class RelayerTransactionSender {
                 null,
                 null,
                 null,
+                null,
                 now);
 
         submissionRepository.reserveAndMarkSubmitted(attempt, leaseOwner, now);
 
-        String returnedHash = gateway.sendRawTransaction(signed.rawTransaction());
+        String returnedHash;
+        try {
+            returnedHash = gateway.sendRawTransaction(signed.rawTransaction());
+        } catch (RelayerTransactionException exception) {
+            if (!exception.retryable()) {
+                attemptRepository.update(attempt.withSendRejectedAt(now));
+            }
+            throw exception;
+        }
         if (!signed.transactionHash().equalsIgnoreCase(returnedHash)) {
             throw new RelayerTransactionException(
                     true, "TX_HASH_MISMATCH",
@@ -124,19 +135,38 @@ public class RelayerTransactionSender {
         return attemptRepository.update(attempt.withBroadcastAt(now));
     }
 
-    private String calldata(StageCommand command, String stationSignature) {
+    private String calldata(StageCommand command, String stationSignature, QaApproval approval) {
         return switch (command.type()) {
             case CREATE_BATCH -> createBatchEncoder.encode(command.batchNumber());
-            case STAGE -> completeStageEncoder.encode(new CompleteStageCall(
-                    command.batchId(),
-                    command.stageId(),
-                    command.reportHash(),
-                    Boolean.TRUE.equals(command.qaPassed()),
-                    command.deadline(),
-                    command.cid(),
-                    stationSignature,
-                    0L,
-                    ""));
+            case STAGE -> {
+                QaApproval effectiveApproval = needsQaApproval(command)
+                        ? requireApproval(command, approval)
+                        : null;
+                yield completeStageEncoder.encode(new CompleteStageCall(
+                        command.batchId(),
+                        command.stageId(),
+                        command.reportHash(),
+                        Boolean.TRUE.equals(command.qaPassed()),
+                        command.deadline(),
+                        command.cid(),
+                        stationSignature,
+                        effectiveApproval == null ? 0L : effectiveApproval.approvalDeadline(),
+                        effectiveApproval == null ? "" : effectiveApproval.signature()));
+            }
         };
+    }
+
+    private static boolean needsQaApproval(StageCommand command) {
+        return command.stageId() != null
+                && command.stageId() == 2
+                && Boolean.TRUE.equals(command.qaPassed());
+    }
+
+    private static QaApproval requireApproval(StageCommand command, QaApproval approval) {
+        if (approval == null || !command.id().equals(approval.commandId())) {
+            throw new RelayerTransactionException(
+                    false, "APPROVAL_MISSING", "a matching QA approval is required", null);
+        }
+        return approval;
     }
 }

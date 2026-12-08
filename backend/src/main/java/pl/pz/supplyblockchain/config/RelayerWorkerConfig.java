@@ -12,9 +12,12 @@ import pl.pz.supplyblockchain.application.ports.CommandPayloadRepository;
 import pl.pz.supplyblockchain.application.ports.CommandRepository;
 import pl.pz.supplyblockchain.application.ports.CommandSubmissionRepository;
 import pl.pz.supplyblockchain.application.ports.ConfirmedBlockTimeSource;
+import pl.pz.supplyblockchain.application.ports.QaApprovalRepository;
 import pl.pz.supplyblockchain.application.ports.RelayerChainGateway;
 import pl.pz.supplyblockchain.application.ports.ReportStorage;
 import pl.pz.supplyblockchain.application.ports.RetryCounterRepository;
+import pl.pz.supplyblockchain.application.ports.RoleRegistry;
+import pl.pz.supplyblockchain.application.ports.StageCompletionVerifier;
 import pl.pz.supplyblockchain.application.ports.StationCertificateRepository;
 import pl.pz.supplyblockchain.application.ports.StationCertificateVerifier;
 import pl.pz.supplyblockchain.application.ports.SubmittedRecoveryRepository;
@@ -80,6 +83,9 @@ public class RelayerWorkerConfig {
             ReportStorage reportStorage,
             StationCertificateRepository certificateRepository,
             StationCertificateVerifier certificateVerifier,
+            QaApprovalRepository approvalRepository,
+            StageCompletionVerifier approvalVerifier,
+            RoleRegistry roleRegistry,
             RelayerChainGateway chainGateway,
             ConfirmedBlockTimeSource confirmedBlockTime,
             RelayerTransactionSender sender,
@@ -96,6 +102,9 @@ public class RelayerWorkerConfig {
                 reportStorage,
                 certificateRepository,
                 certificateVerifier,
+                approvalRepository,
+                approvalVerifier,
+                roleRegistry,
                 chainGateway,
                 confirmedBlockTime,
                 sender,

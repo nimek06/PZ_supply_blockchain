@@ -17,6 +17,8 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import pl.pz.supplyblockchain.application.commands.SubmitStageCommand;
 import pl.pz.supplyblockchain.application.ports.ChainUnavailableException;
 import pl.pz.supplyblockchain.application.ports.CanonicalReport;
@@ -256,14 +258,16 @@ class SubmitStageServiceTest {
         verify(commandRepository, never()).saveNew(any());
     }
 
-    @Test
-    void submitRejectsActiveStageCommand() {
+    @ParameterizedTest
+    @EnumSource(value = CommandStatus.class,
+            names = {"ACCEPTED", "PINNING", "WAITING_FOR_QA", "READY_TO_SUBMIT", "SUBMITTED"})
+    void submitRejectsActiveStageCommand(CommandStatus status) {
         long deadline = 1800000600L;
         SubmitStageCommand command = sampleCommand(deadline);
         StageCommand active = new StageCommand(
                 UUID.randomUUID(), CommandType.STAGE, stationAddress, batchId, null, 2,
                 stationAddress, "0xcert", reportHash, "0xotherdigest", deadline, true,
-                CommandStatus.ACCEPTED, null, null, null, null, null,
+                status, null, null, null, null, null,
                 Instant.ofEpochSecond(1800000000L), Instant.ofEpochSecond(1800000000L));
 
         when(reportCanonicalizer.canonicalize(any())).thenReturn(new CanonicalReport("{}".getBytes(), reportHash));
@@ -495,21 +499,25 @@ class SubmitStageServiceTest {
     }
 
     @Test
-    void submitAllowsReplacementAfterDefiniteSendRejection() {
+    void submitRejectsFailedSendRejectionWithUnresolvedAttempts() {
         StageCommand failed = failedCommand(1800000600L, null, true, "SEND_REJECTED");
         stubReplacement(failed);
         when(attemptRepository.hasUnresolvedAttempts(failed.id())).thenReturn(true);
-        when(confirmedBlockTime.confirmedTimestamp()).thenReturn(1800000601L);
-        when(commandRepository.saveNew(any())).thenAnswer(
-                invocation -> ((NewStageCommand) invocation.getArgument(0)).command());
 
-        StageCommand result = service.submit(sampleCommand(1800000600L));
+        assertThatThrownBy(() -> service.submit(sampleCommand(1800000600L)))
+                .isInstanceOf(DomainException.class)
+                .satisfies(e -> {
+                    DomainException domain = (DomainException) e;
+                    assertThat(domain.code()).isEqualTo(ErrorCode.STAGE_ALREADY_PENDING);
+                    assertThat(domain.retryAllowedAfter()).isEqualTo(1800000600L);
+                });
 
-        assertThat(result.status()).isEqualTo(CommandStatus.ACCEPTED);
+        verify(commandRepository, never()).saveNew(any());
+        org.mockito.Mockito.verifyNoInteractions(confirmedBlockTime);
     }
 
     @Test
-    void submitRejectsUnresolvedAttemptsUnlessSendWasDefinitelyRejected() {
+    void submitRejectsFailedDeadlineExpiryWithUnresolvedAttempts() {
         StageCommand failed = failedCommand(1800000600L, null, true, "DEADLINE_EXPIRED");
         stubReplacement(failed);
         when(attemptRepository.hasUnresolvedAttempts(failed.id())).thenReturn(true);
@@ -547,17 +555,21 @@ class SubmitStageServiceTest {
     }
 
     @Test
-    void submitAllowsImmediateReplacementOfFailedQaRejectedCommand() {
+    void submitRejectsFailedQaRejectedCommandBeforeConfirmedDeadline() {
         StageCommand failed = failedCommand(1800000600L, null, false);
         stubReplacement(failed);
         when(attemptRepository.hasUnresolvedAttempts(failed.id())).thenReturn(false);
-        when(commandRepository.saveNew(any())).thenAnswer(
-                invocation -> ((NewStageCommand) invocation.getArgument(0)).command());
+        when(confirmedBlockTime.confirmedTimestamp()).thenReturn(1800000600L);
 
-        StageCommand result = service.submit(sampleCommand(1800000600L));
+        assertThatThrownBy(() -> service.submit(sampleCommand(1800000600L)))
+                .isInstanceOf(DomainException.class)
+                .satisfies(e -> {
+                    DomainException domain = (DomainException) e;
+                    assertThat(domain.code()).isEqualTo(ErrorCode.STAGE_ALREADY_PENDING);
+                    assertThat(domain.retryAllowedAfter()).isEqualTo(1800000600L);
+                });
 
-        assertThat(result.status()).isEqualTo(CommandStatus.ACCEPTED);
-        org.mockito.Mockito.verifyNoInteractions(confirmedBlockTime);
+        verify(commandRepository, never()).saveNew(any());
     }
 
     @Test

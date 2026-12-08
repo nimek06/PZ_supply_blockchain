@@ -97,6 +97,16 @@ class SubmittedRecoveryIT {
     }
 
     @Test
+    void definitiveRejectedAttemptIsNotRecovered() {
+        UUID commandId = insertCommand("SUBMITTED", null, null);
+        insertAttempt(commandId, null);
+        jdbc.update("UPDATE transaction_attempts SET send_rejected_at = ? WHERE command_id = ?",
+                Timestamp.from(NOW), commandId);
+
+        assertThat(recovery.claimNext("worker-1", NOW, LEASE)).isEmpty();
+    }
+
+    @Test
     void waitedOrConfirmedCommandsAreNotRecovered() {
         UUID waiting = insertCommand("WAITING_FOR_QA", null, null);
         UUID confirmed = insertCommand("CONFIRMED", null, null);

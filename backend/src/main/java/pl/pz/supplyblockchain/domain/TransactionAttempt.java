@@ -19,13 +19,14 @@ public record TransactionAttempt(
         Long receiptBlock,
         String receiptBlockHash,
         TransactionReceiptStatus receiptStatus,
+        Instant sendRejectedAt,
         Instant createdAt) {
 
     public TransactionAttempt withBroadcastAt(Instant broadcastAt) {
         return new TransactionAttempt(
                 id, commandId, relayerAddress, txNonce, txHash, signedTx, calldataHash,
                 maxPriorityFeePerGas, maxFeePerGas, gasLimit, broadcastAt,
-                receiptBlock, receiptBlockHash, receiptStatus, createdAt);
+                receiptBlock, receiptBlockHash, receiptStatus, sendRejectedAt, createdAt);
     }
 
     public TransactionAttempt withReceipt(
@@ -33,6 +34,13 @@ public record TransactionAttempt(
         return new TransactionAttempt(
                 id, commandId, relayerAddress, txNonce, txHash, signedTx, calldataHash,
                 maxPriorityFeePerGas, maxFeePerGas, gasLimit, broadcastAt,
-                blockNumber, blockHash, status, createdAt);
+                blockNumber, blockHash, status, sendRejectedAt, createdAt);
+    }
+
+    public TransactionAttempt withSendRejectedAt(Instant sendRejectedAt) {
+        return new TransactionAttempt(
+                id, commandId, relayerAddress, txNonce, txHash, signedTx, calldataHash,
+                maxPriorityFeePerGas, maxFeePerGas, gasLimit, broadcastAt,
+                receiptBlock, receiptBlockHash, receiptStatus, sendRejectedAt, createdAt);
     }
 }

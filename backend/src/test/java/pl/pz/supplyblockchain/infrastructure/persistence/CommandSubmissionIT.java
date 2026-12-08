@@ -97,7 +97,7 @@ class CommandSubmissionIT {
                 UUID.randomUUID(), commandId, STATION,
                 BigDecimal.valueOf(5), "0x" + suffix + suffix, "0xraw", "0x" + "a".repeat(64),
                 BigDecimal.valueOf(30), BigDecimal.valueOf(60), BigDecimal.valueOf(21000),
-                null, null, null, null, NOW);
+                null, null, null, null, null, NOW);
     }
 
     private UUID insert(String status, String leaseOwner, Instant leaseUntil) {
