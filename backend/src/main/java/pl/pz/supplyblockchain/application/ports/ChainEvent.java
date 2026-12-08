@@ -15,7 +15,53 @@ public record ChainEvent(
         String qaOperator,
         String reportHash,
         String cid,
+        String productType,
+        String dppMetadataHash,
+        String dppIpfsCid,
+        String componentBatchId,
+        String recallReasonHash,
+        String recallReasonCid,
         String payloadJson) {
+
+    public ChainEvent(
+            String eventType,
+            long blockNumber,
+            String blockHash,
+            long blockTimestamp,
+            long transactionIndex,
+            long logIndex,
+            String transactionHash,
+            String batchId,
+            String batchNumber,
+            Integer stageId,
+            String stationAddress,
+            String qaOperator,
+            String reportHash,
+            String cid,
+            String payloadJson) {
+        this(
+                eventType,
+                blockNumber,
+                blockHash,
+                blockTimestamp,
+                transactionIndex,
+                logIndex,
+                transactionHash,
+                batchId,
+                batchNumber,
+                stageId,
+                stationAddress,
+                qaOperator,
+                reportHash,
+                cid,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                payloadJson);
+    }
 
     public ChainEvent withBlockTimestamp(long timestamp) {
         return new ChainEvent(
@@ -33,6 +79,12 @@ public record ChainEvent(
                 qaOperator,
                 reportHash,
                 cid,
+                productType,
+                dppMetadataHash,
+                dppIpfsCid,
+                componentBatchId,
+                recallReasonHash,
+                recallReasonCid,
                 payloadJson);
     }
 }

@@ -43,10 +43,21 @@ public class ChainEventIndexer {
     private static final Logger LOG = LoggerFactory.getLogger(ChainEventIndexer.class);
     private static final int MAX_REORG_ANCHORS = 64;
     private static final String ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+    private static final String ZERO_BYTES32 = "0x" + "00".repeat(32);
 
     private static final Event BATCH_CREATED = new Event(
             "BatchCreated",
             List.of(new TypeReference<Bytes32>(true) {}, new TypeReference<Utf8String>() {}));
+    private static final Event BATCH_METADATA_SET = new Event(
+            "BatchMetadataSet",
+            List.of(
+                    new TypeReference<Bytes32>(true) {},
+                    new TypeReference<Utf8String>() {},
+                    new TypeReference<Bytes32>() {},
+                    new TypeReference<Utf8String>() {}));
+    private static final Event BATCH_COMPONENT_LINKED = new Event(
+            "BatchComponentLinked",
+            List.of(new TypeReference<Bytes32>(true) {}, new TypeReference<Bytes32>(true) {}));
     private static final Event STAGE_COMPLETED = new Event(
             "StageCompleted",
             List.of(
@@ -64,10 +75,28 @@ public class ChainEventIndexer {
                     new TypeReference<Address>(true) {},
                     new TypeReference<Bytes32>() {},
                     new TypeReference<Utf8String>() {}));
+    private static final Event TRANSIT_CHECKPOINT_RECORDED = new Event(
+            "TransitCheckpointRecorded",
+            List.of(
+                    new TypeReference<Bytes32>(true) {},
+                    new TypeReference<Uint32>() {},
+                    new TypeReference<Address>(true) {},
+                    new TypeReference<Bytes32>() {},
+                    new TypeReference<Utf8String>() {}));
+    private static final Event BATCH_RECALLED = new Event(
+            "BatchRecalled",
+            List.of(
+                    new TypeReference<Bytes32>(true) {},
+                    new TypeReference<Bytes32>() {},
+                    new TypeReference<Utf8String>() {}));
     private static final Map<String, Event> EVENTS = Map.of(
             EventEncoder.encode(BATCH_CREATED), BATCH_CREATED,
+            EventEncoder.encode(BATCH_METADATA_SET), BATCH_METADATA_SET,
+            EventEncoder.encode(BATCH_COMPONENT_LINKED), BATCH_COMPONENT_LINKED,
             EventEncoder.encode(STAGE_COMPLETED), STAGE_COMPLETED,
-            EventEncoder.encode(STAGE_REJECTED), STAGE_REJECTED);
+            EventEncoder.encode(STAGE_REJECTED), STAGE_REJECTED,
+            EventEncoder.encode(TRANSIT_CHECKPOINT_RECORDED), TRANSIT_CHECKPOINT_RECORDED,
+            EventEncoder.encode(BATCH_RECALLED), BATCH_RECALLED);
 
     private final Web3j web3j;
     private final ChainProperties chainProperties;
@@ -310,24 +339,43 @@ public class ChainEventIndexer {
         String reportHash = null;
         String cid = null;
         String batchNumber = null;
-        if ("BatchCreated".equals(eventType)) {
-            batchNumber = string(data.get(0));
-        } else {
-            stageId = ((Uint32) data.get(0)).getValue().intValueExact();
-            station = address(indexed.get(1));
-            int reportHashIndex;
-            int cidIndex;
-            if ("StageCompleted".equals(eventType)) {
+        String productType = null;
+        String dppMetadataHash = null;
+        String dppIpfsCid = null;
+        String componentBatchId = null;
+        String recallReasonHash = null;
+        String recallReasonCid = null;
+        switch (eventType) {
+            case "BatchCreated" -> batchNumber = string(data.get(0));
+            case "BatchMetadataSet" -> {
+                productType = string(data.get(0));
+                String rawDppHash = bytes32(data.get(1));
+                String rawDppCid = string(data.get(2));
+                if (!ZERO_BYTES32.equals(rawDppHash) && !rawDppCid.isBlank()) {
+                    dppMetadataHash = rawDppHash;
+                    dppIpfsCid = rawDppCid;
+                }
+            }
+            case "BatchComponentLinked" -> componentBatchId = bytes32(indexed.get(1));
+            case "BatchRecalled" -> {
+                recallReasonHash = bytes32(data.get(0));
+                recallReasonCid = string(data.get(1));
+            }
+            case "StageCompleted" -> {
+                stageId = ((Uint32) data.get(0)).getValue().intValueExact();
+                station = address(indexed.get(1));
                 String decodedQaOperator = address(data.get(1));
                 qaOperator = ZERO_ADDRESS.equals(decodedQaOperator) ? null : decodedQaOperator;
-                reportHashIndex = 2;
-                cidIndex = 3;
-            } else {
-                reportHashIndex = 1;
-                cidIndex = 2;
+                reportHash = bytes32(data.get(2));
+                cid = string(data.get(3));
             }
-            reportHash = bytes32(data.get(reportHashIndex));
-            cid = string(data.get(cidIndex));
+            case "StageRejected", "TransitCheckpointRecorded" -> {
+                stageId = ((Uint32) data.get(0)).getValue().intValueExact();
+                station = address(indexed.get(1));
+                reportHash = bytes32(data.get(1));
+                cid = string(data.get(2));
+            }
+            default -> throw new IOException("unsupported event type: " + eventType);
         }
 
         Map<String, Object> payload = new HashMap<>();
@@ -339,6 +387,12 @@ public class ChainEventIndexer {
         payload.put("qaOperator", qaOperator);
         payload.put("reportHash", reportHash);
         payload.put("cid", cid);
+        payload.put("productType", productType);
+        payload.put("dppMetadataHash", dppMetadataHash);
+        payload.put("dppIpfsCid", dppIpfsCid);
+        payload.put("componentBatchId", componentBatchId);
+        payload.put("recallReasonHash", recallReasonHash);
+        payload.put("recallReasonCid", recallReasonCid);
         return new ChainEvent(
                 eventType,
                 log.getBlockNumber().longValueExact(),
@@ -354,6 +408,12 @@ public class ChainEventIndexer {
                 qaOperator,
                 reportHash,
                 cid,
+                productType,
+                dppMetadataHash,
+                dppIpfsCid,
+                componentBatchId,
+                recallReasonHash,
+                recallReasonCid,
                 objectMapper.writeValueAsString(payload));
     }
 

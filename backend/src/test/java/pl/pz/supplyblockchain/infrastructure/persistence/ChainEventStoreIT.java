@@ -18,7 +18,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import pl.pz.supplyblockchain.application.BatchQueryService;
+import pl.pz.supplyblockchain.application.batch.BatchGenealogyPageView;
 import pl.pz.supplyblockchain.application.batch.BatchHistoryPageView;
+import pl.pz.supplyblockchain.application.batch.BatchImpactView;
+import pl.pz.supplyblockchain.application.batch.BatchRecallStatusView;
 import pl.pz.supplyblockchain.application.batch.BatchView;
 import pl.pz.supplyblockchain.application.ports.BatchProjectionRepository;
 import pl.pz.supplyblockchain.application.ports.ChainEvent;
@@ -93,6 +96,7 @@ class ChainEventStoreIT {
         jdbc.update("DELETE FROM indexer_block_anchors");
         jdbc.update("DELETE FROM indexer_checkpoints");
         jdbc.update("DELETE FROM stage_projections");
+        jdbc.update("DELETE FROM batch_components");
         jdbc.update("DELETE FROM batch_projections");
         jdbc.update("DELETE FROM transaction_attempts");
         jdbc.update("DELETE FROM commands");
@@ -328,11 +332,11 @@ class ChainEventStoreIT {
                 TX_HASH_STAGE_3_OK, null, 3, STATION, REPORT_HASH_3_OK, "bafy-3-ok", null);
         apply(List.of(stage2Ok, stage3Ok), 7, BLOCK_HASH_7, 1_800_002_100L);
 
-        // Batch summary by number and by id shows completed=true and nextStage=null after stage 3.
+        // Batch summary by number and by id shows nextStage=4 (DELIVERY) and completed=false after stage 3.
         BatchView summaryByNumber = batchQueryService.findByBatchNumber("B-2026-0001");
         BatchView summaryById = batchQueryService.findByBatchId(BATCH_ID);
-        assertThat(summaryByNumber.completed()).isTrue();
-        assertThat(summaryByNumber.nextStage()).isNull();
+        assertThat(summaryByNumber.completed()).isFalse();
+        assertThat(summaryByNumber.nextStage()).isEqualTo(4);
         assertThat(summaryById).isEqualTo(summaryByNumber);
 
         // Paginate through all 7 canonical history entries with limit=2 (4 pages, no gaps or duplicates).
@@ -378,6 +382,218 @@ class ChainEventStoreIT {
         assertThat(remainingHistory.items().getLast().outcome()).isEqualTo("COMPLETED");
         assertThat(remainingHistory.items().getLast().qaOperator()).isEqualTo(QA_OPERATOR);
         assertThat(remainingHistory.items().getLast().blockTimestamp()).isEqualTo(1_800_002_000L);
+    }
+
+    @Test
+    void dec18GenealogyDeliveryCheckpointsDppInstantRecallAndAtomicRewind() throws Exception {
+        String screwsId = "0x" + "01".repeat(32);
+        String cellsId = "0x" + "02".repeat(32);
+        String batteryId = "0x" + "03".repeat(32);
+        String ebikeId = "0x" + "04".repeat(32);
+        String dppBatteryHash = "0x" + "d1".repeat(32);
+        String dppEbikeHash = "0x" + "d2".repeat(32);
+        String recallHash = "0x" + "e1".repeat(32);
+
+        // Block 1: Level 0 parts (SCREWS, CELLS) + Level 1 BATTERY (linked to SCREWS + CELLS) + DPP
+        apply(
+                List.of(
+                        dec18Event("BatchCreated", 1, BLOCK_HASH_1, 1_800_000_100L, 0, 0,
+                                "0x" + "f1".repeat(32), screwsId, "B-2026-0001", null, null, null, null, null,
+                                null, null, null, null, null, null),
+                        dec18Event("BatchMetadataSet", 1, BLOCK_HASH_1, 1_800_000_100L, 0, 1,
+                                "0x" + "f1".repeat(32), screwsId, null, null, null, null, null, null,
+                                "SCREWS", null, null, null, null, null),
+                        dec18Event("BatchCreated", 1, BLOCK_HASH_1, 1_800_000_100L, 1, 2,
+                                "0x" + "f2".repeat(32), cellsId, "B-2026-0002", null, null, null, null, null,
+                                null, null, null, null, null, null),
+                        dec18Event("BatchMetadataSet", 1, BLOCK_HASH_1, 1_800_000_100L, 1, 3,
+                                "0x" + "f2".repeat(32), cellsId, null, null, null, null, null, null,
+                                "CELLS", null, null, null, null, null),
+                        dec18Event("BatchCreated", 1, BLOCK_HASH_1, 1_800_000_100L, 2, 4,
+                                "0x" + "f3".repeat(32), batteryId, "B-2026-0005", null, null, null, null, null,
+                                null, null, null, null, null, null),
+                        dec18Event("BatchMetadataSet", 1, BLOCK_HASH_1, 1_800_000_100L, 2, 5,
+                                "0x" + "f3".repeat(32), batteryId, null, null, null, null, null, null,
+                                "BATTERY", dppBatteryHash, "bafy-dpp-battery-lmt", null, null, null),
+                        dec18Event("BatchComponentLinked", 1, BLOCK_HASH_1, 1_800_000_100L, 2, 6,
+                                "0x" + "f3".repeat(32), batteryId, null, null, null, null, null, null,
+                                null, null, null, screwsId, null, null),
+                        dec18Event("BatchComponentLinked", 1, BLOCK_HASH_1, 1_800_000_100L, 2, 7,
+                                "0x" + "f3".repeat(32), batteryId, null, null, null, null, null, null,
+                                null, null, null, cellsId, null, null)),
+                1,
+                BLOCK_HASH_1,
+                1_800_000_100L);
+
+        // Block 2: EBIKE linked to BATTERY and SCREWS + inter-factory IN_TRANSIT + final DELIVERY stage 4
+        apply(
+                List.of(
+                        dec18Event("BatchCreated", 2, BLOCK_HASH_2, 1_800_000_200L, 0, 0,
+                                "0x" + "f4".repeat(32), ebikeId, "B-2026-0006", null, null, null, null, null,
+                                null, null, null, null, null, null),
+                        dec18Event("BatchMetadataSet", 2, BLOCK_HASH_2, 1_800_000_200L, 0, 1,
+                                "0x" + "f4".repeat(32), ebikeId, null, null, null, null, null, null,
+                                "EBIKE", dppEbikeHash, "bafy-dpp-ebike-espr", null, null, null),
+                        dec18Event("BatchComponentLinked", 2, BLOCK_HASH_2, 1_800_000_200L, 0, 2,
+                                "0x" + "f4".repeat(32), ebikeId, null, null, null, null, null, null,
+                                null, null, null, batteryId, null, null),
+                        dec18Event("BatchComponentLinked", 2, BLOCK_HASH_2, 1_800_000_200L, 1, 3,
+                                "0x" + "f5".repeat(32), ebikeId, null, null, null, null, null, null,
+                                null, null, null, screwsId, null, null),
+                        dec18Event("TransitCheckpointRecorded", 2, BLOCK_HASH_2, 1_800_000_200L, 2, 4,
+                                "0x" + "f6".repeat(32), ebikeId, null, 4, STATION, null,
+                                "0x" + "b1".repeat(32), "bafy-rotterdam-port",
+                                null, null, null, null, null, null),
+                        dec18Event("StageCompleted", 2, BLOCK_HASH_2, 1_800_000_200L, 3, 5,
+                                "0x" + "f7".repeat(32), ebikeId, null, 4, STATION, null,
+                                "0x" + "b2".repeat(32), "bafy-warsaw-shop-delivered",
+                                null, null, null, null, null, null)),
+                2,
+                BLOCK_HASH_2,
+                1_800_000_200L);
+
+        // Verify BatchView fields (EU DPP + counts + completed after stage 4 DELIVERY)
+        BatchView ebikeView = batchQueryService.findByBatchNumber("B-2026-0006");
+        assertThat(ebikeView.productType()).isEqualTo("EBIKE");
+        assertThat(ebikeView.dppMetadataHash()).isEqualTo(dppEbikeHash);
+        assertThat(ebikeView.dppIpfsCid()).isEqualTo("bafy-dpp-ebike-espr");
+        assertThat(ebikeView.componentCount()).isEqualTo(2);
+        assertThat(ebikeView.usedInCount()).isZero();
+        assertThat(ebikeView.completed()).isTrue();
+        assertThat(ebikeView.nextStage()).isNull();
+
+        // Verify DELIVERY history with IN_TRANSIT followed by COMPLETED
+        BatchHistoryPageView ebikeHistory = batchQueryService.findHistory(ebikeId, 10, null);
+        assertThat(ebikeHistory.items()).extracting(
+                        BatchHistoryPageView.HistoryEntryView::stageCode,
+                        BatchHistoryPageView.HistoryEntryView::outcome)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("DELIVERY", "IN_TRANSIT"),
+                        org.assertj.core.groups.Tuple.tuple("DELIVERY", "COMPLETED"));
+
+        // Verify paginated /components + productType filter + /used-in (many-to-many SCREWS)
+        BatchGenealogyPageView compPage1 = batchQueryService.findComponents(ebikeId, 1, null, null);
+        assertThat(compPage1.items()).hasSize(1);
+        assertThat(compPage1.items().getFirst().batchNumber()).isEqualTo("B-2026-0005");
+        assertThat(compPage1.nextCursor()).isNotNull();
+
+        BatchGenealogyPageView compPage2 =
+                batchQueryService.findComponents(ebikeId, 1, compPage1.nextCursor(), null);
+        assertThat(compPage2.items()).hasSize(1);
+        assertThat(compPage2.items().getFirst().batchNumber()).isEqualTo("B-2026-0001");
+        assertThat(compPage2.nextCursor()).isNull();
+
+        BatchGenealogyPageView screwsOnly = batchQueryService.findComponents(ebikeId, 10, null, "SCREWS");
+        assertThat(screwsOnly.items()).extracting(BatchGenealogyPageView.Item::batchNumber)
+                .containsExactly("B-2026-0001");
+
+        BatchGenealogyPageView screwsUsedIn = batchQueryService.findUsedIn(screwsId, 10, null, null);
+        assertThat(screwsUsedIn.items()).extracting(BatchGenealogyPageView.Item::batchNumber)
+                .containsExactly("B-2026-0005", "B-2026-0006");
+
+        // Block 3: Instant Recall on CELLS (B-2026-0002)
+        apply(
+                List.of(dec18Event("BatchRecalled", 3, BLOCK_HASH_3, 1_800_000_300L, 0, 0,
+                        "0x" + "f8".repeat(32), cellsId, null, null, null, null, null, null,
+                        null, null, null, null, recallHash, "bafy-cells-overheat")),
+                3,
+                BLOCK_HASH_3,
+                1_800_000_300L);
+
+        // Impact Analysis upward (CELLS -> BATTERY depth 1 -> EBIKE depth 2 with last DELIVERY checkpoint)
+        BatchImpactView impact = batchQueryService.findImpact(cellsId);
+        assertThat(impact.sourceRecalled()).isTrue();
+        assertThat(impact.impactedBatches()).extracting(
+                        BatchImpactView.ImpactedBatch::depth,
+                        BatchImpactView.ImpactedBatch::batchNumber,
+                        BatchImpactView.ImpactedBatch::lastStageCode,
+                        BatchImpactView.ImpactedBatch::lastOutcome)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(1, "B-2026-0005", null, null),
+                        org.assertj.core.groups.Tuple.tuple(2, "B-2026-0006", "DELIVERY", "COMPLETED"));
+
+        // Recall status downward on EBIKE (not directly recalled, but component CELLS at depth 2 IS recalled!)
+        BatchRecallStatusView ebikeRecall = batchQueryService.findRecallStatus(ebikeId);
+        assertThat(ebikeRecall.directlyRecalled()).isFalse();
+        assertThat(ebikeRecall.anyComponentRecalled()).isTrue();
+        assertThat(ebikeRecall.recalledComponents()).extracting(
+                        BatchRecallStatusView.RecalledComponent::depth,
+                        BatchRecallStatusView.RecalledComponent::batchNumber,
+                        BatchRecallStatusView.RecalledComponent::recallReasonCid)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(2, "B-2026-0002", "bafy-cells-overheat"));
+
+        // Atomic rewind to block 1 rolls back recall (block 3), ebike + its component links + delivery (block 2)!
+        eventStore.rewind(DEPLOYMENT, 1, BLOCK_HASH_1, 1_800_000_100L);
+
+        assertThat(batchQueryService.findByBatchNumber("B-2026-0002").recalled()).isFalse();
+        assertThat(batchQueryService.findRecallStatus(batteryId).anyComponentRecalled()).isFalse();
+        assertThat(batchQueryService.findUsedIn(screwsId, 10, null, null).items())
+                .extracting(BatchGenealogyPageView.Item::batchNumber)
+                .containsExactly("B-2026-0005");
+        assertThatThrownBy(() -> batchQueryService.findComponents(ebikeId, 1, compPage1.nextCursor(), null))
+                .isInstanceOf(DomainException.class)
+                .extracting("code")
+                .isEqualTo(ErrorCode.NOT_FOUND);
+    }
+
+    private ChainEvent dec18Event(
+            String type,
+            long block,
+            String blockHash,
+            long blockTimestamp,
+            long txIndex,
+            long logIndex,
+            String txHash,
+            String batchId,
+            String batchNumber,
+            Integer stage,
+            String station,
+            String qaOperator,
+            String reportHash,
+            String cid,
+            String productType,
+            String dppMetadataHash,
+            String dppIpfsCid,
+            String componentBatchId,
+            String recallReasonHash,
+            String recallReasonCid) throws Exception {
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("eventType", type);
+        payload.put("batchId", batchId);
+        payload.put("batchNumber", batchNumber);
+        payload.put("stageId", stage);
+        payload.put("stationAddress", station);
+        payload.put("qaOperator", qaOperator);
+        payload.put("reportHash", reportHash);
+        payload.put("cid", cid);
+        payload.put("productType", productType);
+        payload.put("dppMetadataHash", dppMetadataHash);
+        payload.put("dppIpfsCid", dppIpfsCid);
+        payload.put("componentBatchId", componentBatchId);
+        payload.put("recallReasonHash", recallReasonHash);
+        payload.put("recallReasonCid", recallReasonCid);
+        return new ChainEvent(
+                type,
+                block,
+                blockHash,
+                blockTimestamp,
+                txIndex,
+                logIndex,
+                txHash,
+                batchId,
+                batchNumber,
+                stage,
+                station,
+                qaOperator,
+                reportHash,
+                cid,
+                productType,
+                dppMetadataHash,
+                dppIpfsCid,
+                componentBatchId,
+                recallReasonHash,
+                recallReasonCid,
+                objectMapper.writeValueAsString(payload));
     }
 
     private void apply(List<ChainEvent> events, long block, String hash, long timestamp) {

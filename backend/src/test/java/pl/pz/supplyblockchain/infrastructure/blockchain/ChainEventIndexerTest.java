@@ -79,6 +79,31 @@ class ChainEventIndexerTest {
                     new TypeReference<Bytes32>() {},
                     new TypeReference<Utf8String>() {}));
 
+    private static final Event BATCH_METADATA_SET = new Event(
+            "BatchMetadataSet",
+            List.of(
+                    new TypeReference<Bytes32>(true) {},
+                    new TypeReference<Utf8String>() {},
+                    new TypeReference<Bytes32>() {},
+                    new TypeReference<Utf8String>() {}));
+    private static final Event BATCH_COMPONENT_LINKED = new Event(
+            "BatchComponentLinked",
+            List.of(new TypeReference<Bytes32>(true) {}, new TypeReference<Bytes32>(true) {}));
+    private static final Event TRANSIT_CHECKPOINT_RECORDED = new Event(
+            "TransitCheckpointRecorded",
+            List.of(
+                    new TypeReference<Bytes32>(true) {},
+                    new TypeReference<Uint32>() {},
+                    new TypeReference<Address>(true) {},
+                    new TypeReference<Bytes32>() {},
+                    new TypeReference<Utf8String>() {}));
+    private static final Event BATCH_RECALLED = new Event(
+            "BatchRecalled",
+            List.of(
+                    new TypeReference<Bytes32>(true) {},
+                    new TypeReference<Bytes32>() {},
+                    new TypeReference<Utf8String>() {}));
+
     private final ChainEventIndexer indexer = new ChainEventIndexer(
             mock(Web3j.class),
             new ChainProperties(31337, CONTRACT, "SupplyChain", "1", 3600),
@@ -159,6 +184,69 @@ class ChainEventIndexerTest {
         assertThat(event.eventType()).isEqualTo("StageCompleted");
         assertThat(event.stageId()).isZero();
         assertThat(event.qaOperator()).isNull();
+    }
+
+    @Test
+    void decodesDec18MetadataComponentTransitAndRecallEvents() throws Exception {
+        String compId = "0x" + "77".repeat(32);
+        String dppHash = "0x" + "88".repeat(32);
+        String recallHash = "0x" + "99".repeat(32);
+
+        Log metaLog = log(
+                BATCH_METADATA_SET,
+                5,
+                "0x" + "51".repeat(32),
+                0,
+                0,
+                List.of(bytes32(BATCH_ID)),
+                List.of(new Utf8String("BATTERY"), bytes32(dppHash), new Utf8String("bafy-dpp-lmt")));
+        Log compLog = log(
+                BATCH_COMPONENT_LINKED,
+                5,
+                "0x" + "51".repeat(32),
+                0,
+                1,
+                List.of(bytes32(BATCH_ID), bytes32(compId)),
+                List.of());
+        Log transitLog = log(
+                TRANSIT_CHECKPOINT_RECORDED,
+                6,
+                "0x" + "52".repeat(32),
+                0,
+                0,
+                List.of(bytes32(BATCH_ID), new Address(STATION)),
+                List.of(new Uint32(4), bytes32(REPORT_HASH), new Utf8String("bafy-rotterdam")));
+        Log recallLog = log(
+                BATCH_RECALLED,
+                7,
+                "0x" + "53".repeat(32),
+                0,
+                0,
+                List.of(bytes32(BATCH_ID)),
+                List.of(bytes32(recallHash), new Utf8String("bafy-recall-reason")));
+
+        var metaEvent = indexer.decode(metaLog, 1_800_000_500L);
+        var compEvent = indexer.decode(compLog, 1_800_000_500L);
+        var transitEvent = indexer.decode(transitLog, 1_800_000_600L);
+        var recallEvent = indexer.decode(recallLog, 1_800_000_700L);
+
+        assertThat(metaEvent.eventType()).isEqualTo("BatchMetadataSet");
+        assertThat(metaEvent.productType()).isEqualTo("BATTERY");
+        assertThat(metaEvent.dppMetadataHash()).isEqualTo(dppHash);
+        assertThat(metaEvent.dppIpfsCid()).isEqualTo("bafy-dpp-lmt");
+
+        assertThat(compEvent.eventType()).isEqualTo("BatchComponentLinked");
+        assertThat(compEvent.componentBatchId()).isEqualTo(compId);
+
+        assertThat(transitEvent.eventType()).isEqualTo("TransitCheckpointRecorded");
+        assertThat(transitEvent.stageId()).isEqualTo(4);
+        assertThat(transitEvent.stationAddress()).isEqualTo(STATION);
+        assertThat(transitEvent.reportHash()).isEqualTo(REPORT_HASH);
+        assertThat(transitEvent.cid()).isEqualTo("bafy-rotterdam");
+
+        assertThat(recallEvent.eventType()).isEqualTo("BatchRecalled");
+        assertThat(recallEvent.recallReasonHash()).isEqualTo(recallHash);
+        assertThat(recallEvent.recallReasonCid()).isEqualTo("bafy-recall-reason");
     }
 
     @Test
