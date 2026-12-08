@@ -71,6 +71,14 @@ repozytorium; skrypt nie wypisuje klucza. Certyfikat musi mieć aktualne `issued
 
 ## Dwa klucze i wznowienie (tydzień 6)
 
+- `demo-two-keys.sh` — **cały pokaz dwóch kluczy jedną komendą, bez flag**: stos
+  (Postgres/Anvil/Kubo), kontrakt i role, backend z workerem i indexerem, stacja ST-001,
+  klucz operatora QA (Anvil #2, rola `QA_INSPECTOR_ROLE`), partia (operator) i pełna
+  partia `0..3` z approval etapu 2. Wszystkie parametry ustawia sam; wystarczy
+  `simulator/scripts/demo-two-keys.sh`. Wymaga Dockera, JDK 21, venv symulatora i raz
+  `cp infrastructure/local/.env.example infrastructure/local/.env`. Wymaga backendu z
+  `POST /qa/candidates/{id}/approval` (W6-04); bez niego kończy się na etapie kontroli
+  z jasnym komunikatem (do tego czasu działa `demo-local.sh`, etapy 0-1).
 - `run-two-keys.sh` — pełna partia `0..3` z bramką kontroli: `create-batch.sh`, a
   potem scenariusz `scenarios/ebike-two-keys.yaml` z `--batch-number` i `--qa-key`
   (etap 2 zatwierdza operator QA osobnym kluczem). Wymaga backendu z endpointem

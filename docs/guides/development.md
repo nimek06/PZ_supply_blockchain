@@ -145,7 +145,14 @@ widoku historii i tworzenia partii z GUI (Kuba, W5-07..W5-09).
 
 Zamknięcie kontroli (etap 2) wymaga **dwóch niezależnych podpisów**: stacji
 (`StageCompletion`) i operatora zmiany (`StageApproval`). Symulator jest stacją, a na
-potrzeby odbioru gra też operatora QA osobnym kluczem:
+potrzeby odbioru gra też operatora QA osobnym kluczem. Najprościej — **cały pokaz
+jednym poleceniem, bez flag** (sam stawia stos, kontrakt, backend, stację i klucz QA):
+
+```bash
+simulator/scripts/demo-two-keys.sh
+```
+
+Gdy stos już stoi, te same kroki uruchomisz pojedynczo (klucz QA i adresy podajesz sam):
 
 ```bash
 STATION_KEY=... CERTIFICATE=... VERIFYING_CONTRACT=0x... QA_KEY=<plik> \
