@@ -5,13 +5,21 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import pl.pz.supplyblockchain.application.batch.BatchGenealogyPageView;
 import pl.pz.supplyblockchain.application.batch.BatchHistoryPageView;
+import pl.pz.supplyblockchain.application.batch.BatchImpactView;
+import pl.pz.supplyblockchain.application.batch.BatchRecallStatusView;
 import pl.pz.supplyblockchain.application.batch.BatchView;
+import pl.pz.supplyblockchain.application.ports.BatchGenealogyEntry;
+import pl.pz.supplyblockchain.application.ports.BatchGenealogyRepository;
 import pl.pz.supplyblockchain.application.ports.BatchHistoryRepository;
 import pl.pz.supplyblockchain.application.ports.BatchProjection;
 import pl.pz.supplyblockchain.application.ports.BatchProjectionRepository;
 import pl.pz.supplyblockchain.application.ports.HistoryCursorPosition;
+import pl.pz.supplyblockchain.application.ports.ImpactedBatchEntry;
+import pl.pz.supplyblockchain.application.ports.RecalledComponentEntry;
 import pl.pz.supplyblockchain.application.ports.StageHistoryEntry;
 import pl.pz.supplyblockchain.config.ChainProperties;
 import pl.pz.supplyblockchain.domain.BatchId;
@@ -30,18 +38,30 @@ public class BatchQueryService {
     private static final String CURSOR_VERSION = "v1";
     private static final String ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
     private static final Pattern BYTES32 = Pattern.compile("^0x[0-9a-f]{64}$");
+    private static final Pattern PRODUCT_TYPE = Pattern.compile("^[A-Z0-9_-]{2,32}$");
 
     private final BatchProjectionRepository projectionRepository;
     private final BatchHistoryRepository historyRepository;
+    private final BatchGenealogyRepository genealogyRepository;
     private final ChainProperties chainProperties;
+
+    @Autowired
+    public BatchQueryService(
+            BatchProjectionRepository projectionRepository,
+            BatchHistoryRepository historyRepository,
+            BatchGenealogyRepository genealogyRepository,
+            ChainProperties chainProperties) {
+        this.projectionRepository = projectionRepository;
+        this.historyRepository = historyRepository;
+        this.genealogyRepository = genealogyRepository;
+        this.chainProperties = chainProperties;
+    }
 
     public BatchQueryService(
             BatchProjectionRepository projectionRepository,
             BatchHistoryRepository historyRepository,
             ChainProperties chainProperties) {
-        this.projectionRepository = projectionRepository;
-        this.historyRepository = historyRepository;
-        this.chainProperties = chainProperties;
+        this(projectionRepository, historyRepository, null, chainProperties);
     }
 
     public BatchView findByBatchId(String batchId) {
@@ -62,10 +82,7 @@ public class BatchQueryService {
 
     public BatchHistoryPageView findHistory(String batchId, Integer limit, String cursor) {
         String normalizedBatchId = parseBatchId(batchId);
-        int pageSize = limit == null ? DEFAULT_HISTORY_LIMIT : limit;
-        if (pageSize < 1 || pageSize > MAX_HISTORY_LIMIT) {
-            throw new DomainException(ErrorCode.INVALID_REQUEST, "limit must be between 1 and 100");
-        }
+        int pageSize = parseLimit(limit);
         DeploymentId deploymentId = chainProperties.deploymentId();
         HistoryCursorPosition after = cursor == null || cursor.isBlank()
                 ? null
@@ -85,19 +102,155 @@ public class BatchQueryService {
         boolean hasMore = rows.size() > pageSize;
         List<StageHistoryEntry> page = hasMore ? rows.subList(0, pageSize) : rows;
         String nextCursor = hasMore
-                ? encodeCursor(deploymentId, normalizedBatchId, page.getLast())
+                ? encodeCursor(
+                        deploymentId,
+                        normalizedBatchId,
+                        page.getLast().blockNumber(),
+                        page.getLast().transactionIndex(),
+                        page.getLast().logIndex(),
+                        page.getLast().blockHash())
                 : null;
 
         List<BatchHistoryPageView.HistoryEntryView> items = page.stream()
                 .map(entry -> toHistoryEntry(entry, projection.lastIndexedBlock()))
                 .toList();
-        return new BatchHistoryPageView(
+        return new BatchHistoryPageView(items, nextCursor, toFreshness(projection));
+    }
+
+    public BatchGenealogyPageView findComponents(
+            String batchId, Integer limit, String cursor, String productType) {
+        return findGenealogyPage(batchId, limit, cursor, productType, true);
+    }
+
+    public BatchGenealogyPageView findUsedIn(
+            String batchId, Integer limit, String cursor, String productType) {
+        return findGenealogyPage(batchId, limit, cursor, productType, false);
+    }
+
+    public BatchRecallStatusView findRecallStatus(String batchId) {
+        String normalizedBatchId = parseBatchId(batchId);
+        DeploymentId deploymentId = chainProperties.deploymentId();
+        BatchProjection projection = projectionRepository
+                .findByBatchId(deploymentId, normalizedBatchId)
+                .orElseThrow(BatchQueryService::notFound);
+        List<RecalledComponentEntry> recalledComponents = genealogyRepository == null
+                ? List.of()
+                : genealogyRepository.findRecalledComponents(deploymentId, normalizedBatchId);
+        List<BatchRecallStatusView.RecalledComponent> items = recalledComponents.stream()
+                .map(entry -> new BatchRecallStatusView.RecalledComponent(
+                        entry.depth(),
+                        entry.batchId(),
+                        entry.batchNumber(),
+                        entry.productType(),
+                        entry.recallReasonHash(),
+                        entry.recallReasonCid(),
+                        entry.recallBlockNumber(),
+                        entry.recallBlockTimestamp(),
+                        entry.recallTxHash()))
+                .toList();
+        return new BatchRecallStatusView(
+                projection.batchId(),
+                projection.batchNumber(),
+                projection.recalled(),
+                !items.isEmpty(),
+                projection.recallReasonHash(),
+                projection.recallReasonCid(),
+                projection.recallBlockNumber(),
+                projection.recallBlockTimestamp(),
+                projection.recallTxHash(),
                 items,
-                nextCursor,
-                new BatchView.ProjectionFreshness(
-                        projection.lastIndexedBlock(),
-                        REQUIRED_CONFIRMATIONS,
-                        projection.stale()));
+                toFreshness(projection));
+    }
+
+    public BatchImpactView findImpact(String batchId) {
+        String normalizedBatchId = parseBatchId(batchId);
+        DeploymentId deploymentId = chainProperties.deploymentId();
+        BatchProjection projection = projectionRepository
+                .findByBatchId(deploymentId, normalizedBatchId)
+                .orElseThrow(BatchQueryService::notFound);
+        List<ImpactedBatchEntry> impacted = genealogyRepository == null
+                ? List.of()
+                : genealogyRepository.findImpactedBatches(deploymentId, normalizedBatchId);
+        List<BatchImpactView.ImpactedBatch> items = impacted.stream()
+                .map(entry -> new BatchImpactView.ImpactedBatch(
+                        entry.depth(),
+                        entry.batchId(),
+                        entry.batchNumber(),
+                        entry.productType(),
+                        entry.completed(),
+                        entry.recalled(),
+                        entry.lastStageId(),
+                        entry.lastStageId() == null ? null : stageCode(entry.lastStageId()),
+                        entry.lastOutcome(),
+                        entry.lastCid(),
+                        entry.lastBlockTimestamp()))
+                .toList();
+        return new BatchImpactView(
+                projection.batchId(),
+                projection.batchNumber(),
+                projection.productType(),
+                projection.recalled(),
+                items,
+                toFreshness(projection));
+    }
+
+    private BatchGenealogyPageView findGenealogyPage(
+            String batchId, Integer limit, String cursor, String productType, boolean components) {
+        String normalizedBatchId = parseBatchId(batchId);
+        int pageSize = parseLimit(limit);
+        String normalizedProductType = parseOptionalProductType(productType);
+        DeploymentId deploymentId = chainProperties.deploymentId();
+        HistoryCursorPosition after = cursor == null || cursor.isBlank()
+                ? null
+                : decodeCursor(cursor, deploymentId, normalizedBatchId);
+
+        BatchProjection projection = projectionRepository
+                .findByBatchId(deploymentId, normalizedBatchId)
+                .orElseThrow(BatchQueryService::notFound);
+
+        if (genealogyRepository == null) {
+            return new BatchGenealogyPageView(List.of(), null, toFreshness(projection));
+        }
+
+        if (after != null) {
+            boolean cursorValid = components
+                    ? genealogyRepository.existsComponentCursor(deploymentId, normalizedBatchId, after)
+                    : genealogyRepository.existsUsedInCursor(deploymentId, normalizedBatchId, after);
+            if (!cursorValid) {
+                throw new DomainException(
+                        ErrorCode.CURSOR_STALE, "cursor is no longer valid after chain reorganization");
+            }
+        }
+
+        List<BatchGenealogyEntry> rows = components
+                ? genealogyRepository.findComponents(
+                        deploymentId, normalizedBatchId, normalizedProductType, after, pageSize + 1)
+                : genealogyRepository.findUsedIn(
+                        deploymentId, normalizedBatchId, normalizedProductType, after, pageSize + 1);
+        boolean hasMore = rows.size() > pageSize;
+        List<BatchGenealogyEntry> page = hasMore ? rows.subList(0, pageSize) : rows;
+        String nextCursor = hasMore
+                ? encodeCursor(
+                        deploymentId,
+                        normalizedBatchId,
+                        page.getLast().blockNumber(),
+                        page.getLast().transactionIndex(),
+                        page.getLast().logIndex(),
+                        page.getLast().blockHash())
+                : null;
+
+        List<BatchGenealogyPageView.Item> items = page.stream()
+                .map(entry -> new BatchGenealogyPageView.Item(
+                        entry.batchId(),
+                        entry.batchNumber(),
+                        entry.productType(),
+                        entry.completed(),
+                        entry.recalled(),
+                        entry.transactionHash(),
+                        entry.blockNumber(),
+                        entry.blockTimestamp()))
+                .toList();
+        return new BatchGenealogyPageView(items, nextCursor, toFreshness(projection));
     }
 
     private static BatchView toView(BatchProjection projection) {
@@ -106,10 +259,22 @@ public class BatchQueryService {
                 projection.batchNumber(),
                 projection.completed(),
                 projection.completed() ? null : projection.nextStage(),
-                new BatchView.ProjectionFreshness(
-                        projection.lastIndexedBlock(),
-                        REQUIRED_CONFIRMATIONS,
-                        projection.stale()));
+                projection.productType(),
+                projection.dppMetadataHash(),
+                projection.dppIpfsCid(),
+                projection.componentCount(),
+                projection.usedInCount(),
+                projection.recalled(),
+                projection.recallReasonHash(),
+                projection.recallReasonCid(),
+                toFreshness(projection));
+    }
+
+    private static BatchView.ProjectionFreshness toFreshness(BatchProjection projection) {
+        return new BatchView.ProjectionFreshness(
+                projection.lastIndexedBlock(),
+                REQUIRED_CONFIRMATIONS,
+                projection.stale());
     }
 
     private static BatchHistoryPageView.HistoryEntryView toHistoryEntry(
@@ -146,22 +311,48 @@ public class BatchQueryService {
             case 1 -> "ASSEMBLY";
             case 2 -> "QUALITY_CONTROL";
             case 3 -> "PACKAGING";
+            case 4 -> "DELIVERY";
             default -> throw new IllegalStateException("unknown stageId: " + stageId);
         };
     }
 
+    private static int parseLimit(Integer limit) {
+        int pageSize = limit == null ? DEFAULT_HISTORY_LIMIT : limit;
+        if (pageSize < 1 || pageSize > MAX_HISTORY_LIMIT) {
+            throw new DomainException(ErrorCode.INVALID_REQUEST, "limit must be between 1 and 100");
+        }
+        return pageSize;
+    }
+
+    private static String parseOptionalProductType(String productType) {
+        if (productType == null || productType.isBlank()) {
+            return null;
+        }
+        String normalized = productType.trim().toUpperCase(Locale.ROOT);
+        if (!PRODUCT_TYPE.matcher(normalized).matches()) {
+            throw new DomainException(
+                    ErrorCode.INVALID_REQUEST, "productType must match ^[A-Z0-9_-]{2,32}$");
+        }
+        return normalized;
+    }
+
     private static String encodeCursor(
-            DeploymentId deploymentId, String batchId, StageHistoryEntry last) {
+            DeploymentId deploymentId,
+            String batchId,
+            long blockNumber,
+            long transactionIndex,
+            long logIndex,
+            String blockHash) {
         String raw = String.join(
                 "|",
                 CURSOR_VERSION,
                 Long.toString(deploymentId.chainId()),
                 deploymentId.contractAddress().toLowerCase(Locale.ROOT),
                 batchId,
-                Long.toString(last.blockNumber()),
-                Long.toString(last.transactionIndex()),
-                Long.toString(last.logIndex()),
-                last.blockHash().toLowerCase(Locale.ROOT));
+                Long.toString(blockNumber),
+                Long.toString(transactionIndex),
+                Long.toString(logIndex),
+                blockHash.toLowerCase(Locale.ROOT));
         return Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(raw.getBytes(StandardCharsets.UTF_8));
     }

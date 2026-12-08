@@ -24,7 +24,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import pl.pz.supplyblockchain.application.AuthService;
 import pl.pz.supplyblockchain.application.BatchQueryService;
 import pl.pz.supplyblockchain.application.CreateBatchService;
+import pl.pz.supplyblockchain.application.batch.BatchGenealogyPageView;
 import pl.pz.supplyblockchain.application.batch.BatchHistoryPageView;
+import pl.pz.supplyblockchain.application.batch.BatchImpactView;
+import pl.pz.supplyblockchain.application.batch.BatchRecallStatusView;
 import pl.pz.supplyblockchain.application.batch.BatchView;
 import pl.pz.supplyblockchain.domain.CommandStatus;
 import pl.pz.supplyblockchain.domain.CommandType;
@@ -295,6 +298,96 @@ class BatchControllerTest {
                         .queryParam("cursor", "stale-cursor"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("CURSOR_STALE"));
+    }
+
+    @Test
+    void getComponentsUsedInRecallStatusAndImpactArePublicWithoutAuthAndExposeNoPrivateFields()
+            throws Exception {
+        String compId = "0x" + "01".repeat(32);
+        BatchGenealogyPageView page = new BatchGenealogyPageView(
+                List.of(new BatchGenealogyPageView.Item(
+                        compId,
+                        "B-2026-0001",
+                        "SCREWS",
+                        true,
+                        false,
+                        "0x" + "aa".repeat(32),
+                        10L,
+                        1_800_000_100L)),
+                null,
+                new BatchView.ProjectionFreshness(12L, 1L, false));
+        when(batchQueryService.findComponents(batchId, 10, null, "SCREWS")).thenReturn(page);
+        when(batchQueryService.findUsedIn(compId, null, null, null)).thenReturn(page);
+
+        BatchRecallStatusView recallStatus = new BatchRecallStatusView(
+                batchId,
+                batchNumber,
+                false,
+                true,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(new BatchRecallStatusView.RecalledComponent(
+                        2,
+                        compId,
+                        "B-2026-0002",
+                        "CELLS",
+                        "0x" + "bb".repeat(32),
+                        "bafy-recall",
+                        11L,
+                        1_800_000_200L,
+                        "0x" + "cc".repeat(32))),
+                new BatchView.ProjectionFreshness(12L, 1L, false));
+        when(batchQueryService.findRecallStatus(batchId)).thenReturn(recallStatus);
+
+        BatchImpactView impact = new BatchImpactView(
+                compId,
+                "B-2026-0002",
+                "CELLS",
+                true,
+                List.of(new BatchImpactView.ImpactedBatch(
+                        2,
+                        batchId,
+                        batchNumber,
+                        "EBIKE",
+                        true,
+                        false,
+                        4,
+                        "DELIVERY",
+                        "COMPLETED",
+                        "bafy-shop",
+                        1_800_000_300L)),
+                new BatchView.ProjectionFreshness(12L, 1L, false));
+        when(batchQueryService.findImpact(compId)).thenReturn(impact);
+
+        String compBody = mockMvc.perform(get("/api/v1/batches/{batchId}/components", batchId)
+                        .queryParam("limit", "10")
+                        .queryParam("productType", "SCREWS"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].productType").value("SCREWS"))
+                .andReturn().getResponse().getContentAsString();
+        assertNoPrivateFields(JsonMapper.builder().build().readTree(compBody));
+
+        mockMvc.perform(get("/api/v1/batches/{batchId}/used-in", compId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1));
+
+        String recallBody = mockMvc.perform(get("/api/v1/batches/{batchId}/recall-status", batchId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.directlyRecalled").value(false))
+                .andExpect(jsonPath("$.anyComponentRecalled").value(true))
+                .andExpect(jsonPath("$.recalledComponents[0].depth").value(2))
+                .andReturn().getResponse().getContentAsString();
+        assertNoPrivateFields(JsonMapper.builder().build().readTree(recallBody));
+
+        String impactBody = mockMvc.perform(get("/api/v1/batches/{batchId}/impact", compId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sourceRecalled").value(true))
+                .andExpect(jsonPath("$.impactedBatches[0].lastStageCode").value("DELIVERY"))
+                .andReturn().getResponse().getContentAsString();
+        assertNoPrivateFields(JsonMapper.builder().build().readTree(impactBody));
     }
 
     @Test

@@ -302,9 +302,9 @@ class ChainEventIndexerAnvilIT {
 
         indexer.pollOnce();
 
-        BatchView completedBatch = batchQueryService.findByBatchNumber(batchNumber);
-        assertThat(completedBatch.completed()).isTrue();
-        assertThat(completedBatch.nextStage()).isNull();
+        BatchView afterStage3 = batchQueryService.findByBatchNumber(batchNumber);
+        assertThat(afterStage3.completed()).isFalse();
+        assertThat(afterStage3.nextStage()).isEqualTo(4);
         assertThat(commandStatus(stage3Cmd)).isEqualTo("CONFIRMED");
 
         BatchHistoryPageView fullHistory = batchQueryService.findHistory(batchId, 10, null);
@@ -656,6 +656,7 @@ class ChainEventIndexerAnvilIT {
         jdbc.update("DELETE FROM indexer_block_anchors");
         jdbc.update("DELETE FROM indexer_checkpoints");
         jdbc.update("DELETE FROM stage_projections");
+        jdbc.update("DELETE FROM batch_components");
         jdbc.update("DELETE FROM batch_projections");
         jdbc.update("DELETE FROM transaction_attempts");
         jdbc.update("DELETE FROM commands");
