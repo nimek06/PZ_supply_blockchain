@@ -65,7 +65,7 @@ station_mask=$(jq -er '.registryCall.stageMask' "$fixture")
 
 [[ $relayer =~ ^0x[0-9a-fA-F]{40}$ ]] || die "LOCAL_RELAYER_ADDRESS ma zły format: $relayer"
 [[ $operator =~ ^0x[0-9a-fA-F]{40}$ ]] || die "LOCAL_OPERATOR_ADDRESS ma zły format: $operator"
-[[ $station_mask == 15 ]] || die "certyfikat testowy musi zezwalać na etapy 0..3 (stageMask=15)"
+[[ $station_mask == 15 || $station_mask == 31 ]] || die "certyfikat testowy musi zezwalać na etapy 0..3 (stageMask=15) lub 0..4 (stageMask=31)"
 for address in "$ANVIL_ADMIN" "$ANVIL_QA" "$station"; do
   [[ $address =~ ^0x[0-9a-fA-F]{40}$ ]] || die "niepoprawny adres konta lokalnego: $address"
 done
@@ -156,7 +156,7 @@ find_existing() {
   [[ -n $receipt_addr && $(lower "$receipt_addr") == "$(lower "$addr")" ]] || return 1
   code=$(cast code "$addr" --rpc-url "$RPC_URL") || return 1
   [[ -n $code && $code != 0x ]] || return 1
-  [[ $(cast call "$addr" "STAGE_COUNT()(uint32)" --rpc-url "$RPC_URL") == 4 ]] || return 1
+  [[ $(cast call "$addr" "STAGE_COUNT()(uint32)" --rpc-url "$RPC_URL") == 5 ]] || return 1
   forge build --quiet || die "kompilacja kontraktów nie powiodła się"
   bytecode=$(forge inspect SupplyChain bytecode) || die "forge inspect nie zwrócił bytecode"
   [[ $bytecode == 0x?* ]] || die "forge inspect zwrócił pusty bytecode"

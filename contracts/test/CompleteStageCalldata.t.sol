@@ -149,7 +149,7 @@ contract CompleteStageCalldataTest is SupplyChainBase {
             vm.prank(relayer);
             (bool ok, bytes memory ret) = address(sc).call(_expected(i));
             assertTrue(ok, string.concat(_name(i), ": reverted ", vm.toString(ret)));
-            _assertBatch(nextAfter[i], nextAfter[i] == 4);
+            _assertBatch(nextAfter[i], nextAfter[i] == sc.STAGE_COUNT());
         }
     }
 
