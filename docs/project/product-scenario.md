@@ -126,9 +126,13 @@ w profilu pomiarów i scenariuszach symulatora, a nie w logice kontraktu, kolejk
 - **Frontend (tyg. 2+):** etykiety etapów i jednostek z profilu, nazwa produktu w nagłówku
   paszportu z konfiguracji.
 
-## 6. Poza zakresem
+## 6. Poza zakresem (MVP etapów 0..3) i rozszerzenie tygodnia 8 (DEC-18)
 
-Zgodność z EN 15194 lub inną normą, integracja z PLC/OPC UA/MQTT, realne tolerancje
-producenta, obsługa wielu produktów naraz w jednym wdrożeniu, cyfrowy paszport baterii
-wymagany przepisami UE (dla baterii rowerowych nie zakładamy tego wymogu bez sprawdzenia
-aktualnych przepisów).
+Zgodność z EN 15194 lub inną normą, integracja z PLC/OPC UA/MQTT oraz realne
+tolerancje producenta pozostają poza zakresem projektu.
+
+**Rozszerzenie tygodnia 8 ([DEC-18](../decisions/decisions.md)):** pełny scenariusz
+od śrubki do gotowego e-bike'a, transport międzyfabryczny, wieloprzystankowa dostawa
+`DELIVERY` oraz wzorcowy Cyfrowy Paszport Produktu (ESPR (UE) 2024/1781 + EU Battery
+Passport LMT (UE) 2023/1542 dla danych demonstracyjnych) opisuje osobny dokument:
+[schemat e-bike od śrubki do sklepu + EU DPP](ebike-dpp-scenario.md).

@@ -22,10 +22,11 @@ Podsumowania zachowują faktycznie wykonane prace, nie są przepisywane pod nowy
 | 5 | [week5-plan.md](week5/week5-plan.md) | [week5-summary.md](week5/week5-summary.md) (częściowe) | [Adam](week5/plans/adam-plan.md), [Mikołaj](week5/plans/mikolaj-plan.md), [Kuba](week5/plans/kuba-plan.md), [Robert](week5/plans/robert-plan.md) | [demo-runbook.md](week5/demo-runbook.md); pokaz w GUI etapów 0–1 |
 | 6 | [week6-plan.md](week6/week6-plan.md) | po odbiorze | [Adam](week6/plans/adam-plan.md), [Mikołaj](week6/plans/mikolaj-plan.md), [Kuba](week6/plans/kuba-plan.md), [Robert](week6/plans/robert-plan.md) | połączone dawne tygodnie 6 i 7: dwa klucze, pełny paszport z weryfikacją raportu, wznowienie |
 | 7 | [week7-plan.md](week7/week7-plan.md) | po odbiorze | [Adam](week7/plans/adam-plan.md), [Mikołaj](week7/plans/mikolaj-plan.md), [Kuba](week7/plans/kuba-plan.md), [Robert](week7/plans/robert-plan.md) | połączone dawne tygodnie 8 i 9: odporność na restart/awarie, konkurencja, reorg, CI i pełny odbiór lokalny |
+| 8 | [week8-plan.md](week8/week8-plan.md) | po odbiorze | [Adam](week8/plans/adam-plan.md), [Mikołaj](week8/plans/mikolaj-plan.md), [Kuba](week8/plans/kuba-plan.md), [Robert](week8/plans/robert-plan.md) | rozszerzenie DEC-18: etap 4 `DELIVERY` (Chiny → Port UE → Polska → Sklep) i genealogia komponentów e-bike ↔ bateria |
 
-Po połączeniu tygodni 6+7 oraz 8+9 (pierwotnego harmonogramu) pozostałe etapy
-przesunięto o dwa wcześniej: próba demo i dodatkowe demo Amoy (`T029`) to tydzień 8,
-bufor poprawek 9, demonstracja i dokumentacja końcowa (`T030`) 10; tygodnie 11–12
-stanowią rezerwę terminową bez nowego zakresu.
+Po połączeniu tygodni 6+7 oraz 8+9 (pierwotnego harmonogramu) i dodaniu tygodnia 8
+(DEC-18) dalsze etapy układają się następująco: próba lokalnego demo i dodatkowe
+demo Amoy (`T029`) to tydzień 9, bufor poprawek 10, demonstracja i dokumentacja
+końcowa (`T030`) 11; tydzień 12 pozostaje rezerwą terminową bez nowego zakresu.
 
 Ogólny harmonogram: [plan.md](../plan.md); podział ról: [team-split.md](../team-split.md).
