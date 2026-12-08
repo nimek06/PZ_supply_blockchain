@@ -1,6 +1,7 @@
 package pl.pz.supplyblockchain.infrastructure.blockchain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -45,6 +46,8 @@ import pl.pz.supplyblockchain.application.ports.Eip1559Transaction;
 import pl.pz.supplyblockchain.application.ports.SignedTransaction;
 import pl.pz.supplyblockchain.config.ChainIndexerProperties;
 import pl.pz.supplyblockchain.config.ChainProperties;
+import pl.pz.supplyblockchain.domain.DomainException;
+import pl.pz.supplyblockchain.domain.ErrorCode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -334,6 +337,202 @@ class ChainEventIndexerAnvilIT {
                 .containsExactly(0, 0, 1, 2);
         assertThat(historyAfterReorg.items()).extracting(BatchHistoryPageView.HistoryEntryView::blockTimestamp)
                 .containsExactly(rejBlockTs, ts0, ts1, ts2);
+    }
+
+    @Test
+    void reorgMatrixCoversStageRejectedStage2QaOperatorDeepReorgOutsideAnchorWindowAndCursorStale()
+            throws Exception {
+        long startBlock = web3j.ethBlockNumber().send().getBlockNumber().longValueExact() + 1L;
+        // Small reorgWindowBlocks=2 so we can exercise deep reorg beyond the anchor window on Anvil.
+        ChainEventIndexer indexer = new ChainEventIndexer(
+                web3j,
+                chainProperties,
+                new ChainIndexerProperties(true, Math.max(1L, startBlock), 2000, 10000, 2, 3600),
+                eventStore,
+                objectMapper);
+
+        String batchNumber = "B-2026-0701";
+        String batchId = Numeric.toHexString(Hash.sha3(batchNumber.getBytes(StandardCharsets.UTF_8)))
+                .toLowerCase(Locale.ROOT);
+        String stationAddr = STATION_CREDENTIALS.getAddress().toLowerCase(Locale.ROOT);
+        String qaAddr = QA_CREDENTIALS.getAddress().toLowerCase(Locale.ROOT);
+
+        // 1. Create batch and take snapshot before StageRejected.
+        SignedTransaction createTx = sendContractTx(createBatchEncoder.encode(batchNumber), 150_000L);
+        assertThat(awaitReceipt(createTx.transactionHash()).isStatusOK()).isTrue();
+        indexer.pollOnce();
+
+        String snapshotBeforeRejection = rpcString("evm_snapshot", List.of());
+
+        // 2. Reorg of StageRejected: record rejection, index, revert, mine empty block -> rolled back.
+        String rejHash = keccakHex("w7-stage0-rejected-reorg");
+        long dRej = latestBlockTimestamp() + 300L;
+        SignedTransaction rejTx = sendContractTx(
+                completeStageEncoder.encode(new CompleteStageCall(
+                        batchId,
+                        0,
+                        rejHash,
+                        false,
+                        dRej,
+                        "bafy-w7-rej",
+                        signStageCompletion(batchId, 0, rejHash, false, dRej, STATION_CREDENTIALS),
+                        0L,
+                        null)),
+                250_000L);
+        assertThat(awaitReceipt(rejTx.transactionHash()).isStatusOK()).isTrue();
+        UUID rejCmd = insertCommand("STAGE", 0, stationAddr, rejHash, batchId, null);
+        insertAttempt(rejCmd, rejTx.transactionHash(), 1);
+
+        indexer.pollOnce();
+        assertThat(commandStatus(rejCmd)).isEqualTo("CONFIRMED");
+        assertThat(commandOutcome(rejCmd)).isEqualTo("REJECTED");
+        assertThat(batchQueryService.findHistory(batchId, 10, null).items()).hasSize(1);
+
+        assertThat(rpcBoolean("evm_revert", List.of(snapshotBeforeRejection))).isTrue();
+        rpcVoid("evm_mine", List.of());
+        indexer.pollOnce();
+
+        assertThat(commandStatus(rejCmd)).isEqualTo("FAILED");
+        assertThat(commandFailureCode(rejCmd)).isEqualTo("CHAIN_REORG");
+        assertThat(batchQueryService.findHistory(batchId, 10, null).items()).isEmpty();
+
+        // 3. Reorg of Stage 1 + Stage 2 (two-key QA with qaOperator) + CURSOR_STALE + alternate branch.
+        String h0 = keccakHex("w7-stage-0");
+        long d0 = latestBlockTimestamp() + 600L;
+        SignedTransaction tx0 = sendContractTx(
+                completeStageEncoder.encode(new CompleteStageCall(
+                        batchId,
+                        0,
+                        h0,
+                        true,
+                        d0,
+                        "bafy-w7-0",
+                        signStageCompletion(batchId, 0, h0, true, d0, STATION_CREDENTIALS),
+                        0L,
+                        null)),
+                250_000L);
+        assertThat(awaitReceipt(tx0.transactionHash()).isStatusOK()).isTrue();
+        indexer.pollOnce();
+
+        String snapshotBeforeStage1 = rpcString("evm_snapshot", List.of());
+
+        String h1Old = keccakHex("w7-stage-1-old");
+        long d1Old = latestBlockTimestamp() + 600L;
+        SignedTransaction tx1Old = sendContractTx(
+                completeStageEncoder.encode(new CompleteStageCall(
+                        batchId,
+                        1,
+                        h1Old,
+                        true,
+                        d1Old,
+                        "bafy-w7-1-old",
+                        signStageCompletion(batchId, 1, h1Old, true, d1Old, STATION_CREDENTIALS),
+                        0L,
+                        null)),
+                250_000L);
+        assertThat(awaitReceipt(tx1Old.transactionHash()).isStatusOK()).isTrue();
+
+        String stage2OldHash = keccakHex("w7-stage2-old-branch");
+        long d2Old = latestBlockTimestamp() + 600L;
+        SignedTransaction tx2Old = sendContractTx(
+                completeStageEncoder.encode(new CompleteStageCall(
+                        batchId,
+                        2,
+                        stage2OldHash,
+                        true,
+                        d2Old,
+                        "bafy-w7-2-old",
+                        signStageCompletion(batchId, 2, stage2OldHash, true, d2Old, STATION_CREDENTIALS),
+                        d2Old - 30L,
+                        signStageApproval(batchId, 2, stage2OldHash, d2Old - 30L, QA_CREDENTIALS))),
+                300_000L);
+        assertThat(awaitReceipt(tx2Old.transactionHash()).isStatusOK()).isTrue();
+        UUID stage2OldCmd = insertCommand("STAGE", 2, stationAddr, stage2OldHash, batchId, null);
+        insertAttempt(stage2OldCmd, tx2Old.transactionHash(), 4);
+
+        indexer.pollOnce();
+        assertThat(batchQueryService.findByBatchNumber(batchNumber).nextStage()).isEqualTo(3);
+        // Page 1 (limit=2) ends at stage 1 -> nextCursor is anchored to stage 1's block hash.
+        BatchHistoryPageView page1BeforeReorg = batchQueryService.findHistory(batchId, 2, null);
+        String staleCursor = page1BeforeReorg.nextCursor();
+        assertThat(staleCursor).isNotNull();
+
+        // Revert stage 1 + stage 2 -> indexer marks stage2OldCmd FAILED/CHAIN_REORG and invalidates cursor!
+        assertThat(rpcBoolean("evm_revert", List.of(snapshotBeforeStage1))).isTrue();
+        rpcVoid("evm_setNextBlockTimestamp", List.of(latestBlockTimestamp() + 25L));
+        rpcVoid("evm_mine", List.of());
+        indexer.pollOnce();
+
+        assertThat(commandStatus(stage2OldCmd)).isEqualTo("FAILED");
+        assertThat(commandFailureCode(stage2OldCmd)).isEqualTo("CHAIN_REORG");
+        assertThat(batchQueryService.findByBatchNumber(batchNumber).nextStage()).isEqualTo(1);
+        assertThatThrownBy(() -> batchQueryService.findHistory(batchId, 2, staleCursor))
+                .isInstanceOf(DomainException.class)
+                .extracting("code")
+                .isEqualTo(ErrorCode.CURSOR_STALE);
+
+        // Now submit an alternate branch for stage 1 and stage 2 (with two-key QA)!
+        String h1Alt = keccakHex("w7-stage-1-alt");
+        long d1Alt = latestBlockTimestamp() + 600L;
+        SignedTransaction tx1Alt = sendContractTx(
+                completeStageEncoder.encode(new CompleteStageCall(
+                        batchId,
+                        1,
+                        h1Alt,
+                        true,
+                        d1Alt,
+                        "bafy-w7-1-alt",
+                        signStageCompletion(batchId, 1, h1Alt, true, d1Alt, STATION_CREDENTIALS),
+                        0L,
+                        null)),
+                250_000L);
+        assertThat(awaitReceipt(tx1Alt.transactionHash()).isStatusOK()).isTrue();
+
+        String stage2AltHash = keccakHex("w7-stage2-alt-branch");
+        long d2Alt = latestBlockTimestamp() + 600L;
+        SignedTransaction tx2Alt = sendContractTx(
+                completeStageEncoder.encode(new CompleteStageCall(
+                        batchId,
+                        2,
+                        stage2AltHash,
+                        true,
+                        d2Alt,
+                        "bafy-w7-2-alt",
+                        signStageCompletion(batchId, 2, stage2AltHash, true, d2Alt, STATION_CREDENTIALS),
+                        d2Alt - 30L,
+                        signStageApproval(batchId, 2, stage2AltHash, d2Alt - 30L, QA_CREDENTIALS))),
+                300_000L);
+        assertThat(awaitReceipt(tx2Alt.transactionHash()).isStatusOK()).isTrue();
+        UUID stage2AltCmd = insertCommand("STAGE", 2, stationAddr, stage2AltHash, batchId, null);
+        insertAttempt(stage2AltCmd, tx2Alt.transactionHash(), 5);
+
+        indexer.pollOnce();
+
+        assertThat(commandStatus(stage2AltCmd)).isEqualTo("CONFIRMED");
+
+        BatchHistoryPageView altHistory = batchQueryService.findHistory(batchId, 10, null);
+        assertThat(altHistory.items()).hasSize(3);
+        assertThat(altHistory.items().get(2).reportHash()).isEqualTo(stage2AltHash);
+        assertThat(altHistory.items().get(2).qaOperator()).isEqualTo(qaAddr);
+
+        // 4. Deep reorg beyond anchor window (reorgWindowBlocks = 2): mine 4 blocks, index, revert
+        //    all 4 blocks and mine an alternate chain -> full rescan from deploymentBlock!
+        String deepSnapshot = rpcString("evm_snapshot", List.of());
+        for (int i = 0; i < 4; i++) {
+            rpcVoid("evm_mine", List.of());
+        }
+        indexer.pollOnce();
+
+        assertThat(rpcBoolean("evm_revert", List.of(deepSnapshot))).isTrue();
+        for (int i = 0; i < 4; i++) {
+            rpcVoid("evm_setNextBlockTimestamp", List.of(latestBlockTimestamp() + 25L));
+            rpcVoid("evm_mine", List.of());
+        }
+        indexer.pollOnce();
+
+        BatchView afterDeepReorg = batchQueryService.findByBatchNumber(batchNumber);
+        assertThat(afterDeepReorg.nextStage()).isEqualTo(3);
+        assertThat(batchQueryService.findHistory(batchId, 10, null).items()).hasSize(3);
     }
 
     private SignedTransaction sendContractTx(String calldata, long gasLimit) throws Exception {

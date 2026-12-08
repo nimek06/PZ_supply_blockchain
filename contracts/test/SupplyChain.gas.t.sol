@@ -31,10 +31,10 @@ contract SupplyChainGasTest is SupplyChainBase {
     }
 
     function test_Gas_FullRoute() public {
-        for (uint32 stageId = 0; stageId < 4; ++stageId) {
+        for (uint32 stageId = 0; stageId < 5; ++stageId) {
             _completeValid(stageId);
         }
-        _assertBatch(4, true);
+        _assertBatch(5, true);
     }
 
     function test_Gas_Rejection() public {

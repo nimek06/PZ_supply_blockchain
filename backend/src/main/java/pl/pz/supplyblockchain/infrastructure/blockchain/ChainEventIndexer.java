@@ -180,7 +180,7 @@ public class ChainEventIndexer {
         }
 
         BlockHeader ancestor = commonBlock == null
-                ? readBlock(indexerProperties.deploymentBlock() - 1)
+                ? readBlock(Math.max(0L, indexerProperties.deploymentBlock() - 1))
                 : commonBlock;
         if (commonBlock == null) {
             LOG.error(

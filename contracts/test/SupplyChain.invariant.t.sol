@@ -140,11 +140,11 @@ contract SupplyChainHandler is CommonBase, StdCheats, StdUtils {
         chain.grantRole(qaRole, operatorA);
         chain.grantRole(qaRole, operatorB);
         chain.grantRole(qaRole, dualStation);
-        chain.registerStation(station, keccak256("ST-001"), inOneYear, 0x0F);
-        chain.registerStation(dualStation, keccak256("ST-002"), inOneYear, 0x0F);
+        chain.registerStation(station, keccak256("ST-001"), inOneYear, 0x1F);
+        chain.registerStation(dualStation, keccak256("ST-002"), inOneYear, 0x1F);
         chain.registerStation(limitedStation, keccak256("ST-003"), inOneYear, 0x01);
-        chain.registerStation(expiringStation, keccak256("ST-004"), expiringUntil, 0x0F);
-        chain.registerStation(revokedStation, keccak256("ST-005"), inOneYear, 0x0F);
+        chain.registerStation(expiringStation, keccak256("ST-004"), expiringUntil, 0x1F);
+        chain.registerStation(revokedStation, keccak256("ST-005"), inOneYear, 0x1F);
         chain.revokeStation(revokedStation);
         vm.stopPrank();
         operatorBActive = true;

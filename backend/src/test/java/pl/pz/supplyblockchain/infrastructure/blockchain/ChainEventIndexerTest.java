@@ -266,6 +266,65 @@ class ChainEventIndexerTest {
     }
 
     @Test
+    void pollOnceRescansFromDeploymentBlockWhenNoCommonAnchorExists() throws Exception {
+        Web3j web3j = mock(Web3j.class);
+        ChainEventStore store = mock(ChainEventStore.class);
+        // deploymentBlock = 5, reorgWindowBlocks = 2 -> only anchors for blocks 7 and 8 exist.
+        ChainEventIndexer liveIndexer = new ChainEventIndexer(
+                web3j,
+                new ChainProperties(31337, CONTRACT, "SupplyChain", "1", 3600),
+                new ChainIndexerProperties(true, 5, 2000, 10000, 2, 10),
+                store,
+                new ObjectMapper());
+
+        String ancestorHash4 = "0x" + "04".repeat(32);
+        String oldHash7 = "0x" + "77".repeat(32);
+        String oldHash8 = "0x" + "88".repeat(32);
+        String newHash5 = "0x" + "55".repeat(32);
+        String newHash6 = "0x" + "66".repeat(32);
+        String newHash7 = "0x" + "97".repeat(32);
+        String newHash8 = "0x" + "98".repeat(32);
+
+        stubChainAndHead(web3j, 8L);
+        when(store.findCheckpoint(DEPLOYMENT)).thenReturn(
+                Optional.of(new IndexerCheckpoint(8L, oldHash8, 1_800_000_800L, Instant.EPOCH)));
+        when(store.findRecentAnchors(DEPLOYMENT, 64)).thenReturn(
+                List.of(new BlockAnchor(8L, oldHash8), new BlockAnchor(7L, oldHash7)));
+        stubBlock(web3j, 4L, ancestorHash4, 1_800_000_400L);
+        stubBlock(web3j, 5L, newHash5, 1_800_000_500L);
+        stubBlock(web3j, 6L, newHash6, 1_800_000_600L);
+        stubBlock(web3j, 7L, newHash7, 1_800_000_700L);
+        stubBlock(web3j, 8L, newHash8, 1_800_000_850L);
+
+        Log recreatedBatch = log(
+                BATCH_CREATED,
+                5L,
+                newHash5,
+                0L,
+                0L,
+                List.of(bytes32(BATCH_ID)),
+                List.of(new Utf8String("B-2026-0001")));
+        stubLogsByTopic(web3j, List.of(recreatedBatch), List.of(), List.of());
+
+        liveIndexer.pollOnce();
+
+        // Deep reorg beyond anchor window rewinds to deploymentBlock - 1 (block 4) and rescans 5..8!
+        verify(store).rewind(DEPLOYMENT, 4L, ancestorHash4, 1_800_000_400L);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<ChainEvent>> eventsCaptor = ArgumentCaptor.forClass(List.class);
+        verify(store).applyRange(
+                eq(DEPLOYMENT),
+                eventsCaptor.capture(),
+                eq(8L),
+                eq(newHash8),
+                eq(1_800_000_850L),
+                any());
+        assertThat(eventsCaptor.getValue())
+                .extracting(ChainEvent::eventType, ChainEvent::blockNumber)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("BatchCreated", 5L));
+    }
+
+    @Test
     void rejectsUnknownEventTopics() {
         Log log = log(null, 1, "0x" + "11".repeat(32), 0, 0, List.of(), List.of());
 
