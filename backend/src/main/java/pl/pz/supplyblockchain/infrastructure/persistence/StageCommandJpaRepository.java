@@ -10,6 +10,9 @@ import pl.pz.supplyblockchain.domain.CommandType;
 
 interface StageCommandJpaRepository extends JpaRepository<StageCommandEntity, UUID> {
 
+    Optional<StageCommandEntity> findByIdAndChainIdAndContractAddress(
+            UUID id, long chainId, String contractAddress);
+
     Optional<StageCommandEntity> findByChainIdAndContractAddressAndSignedPayloadDigest(
             long chainId, String contractAddress, String signedPayloadDigest);
 

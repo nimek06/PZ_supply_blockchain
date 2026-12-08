@@ -25,7 +25,8 @@ public class JpaSubmittedRecoveryRepository implements SubmittedRecoveryReposito
                    (SELECT a.id
                       FROM transaction_attempts a
                      WHERE a.command_id = c.id
-                       AND (a.receipt_status IS NULL OR a.receipt_status = 'REVERTED')
+                       AND ((a.receipt_status IS NULL AND a.send_rejected_at IS NULL)
+                            OR a.receipt_status = 'REVERTED')
                      ORDER BY a.created_at DESC
                      LIMIT 1)
               FROM commands c
@@ -36,7 +37,8 @@ public class JpaSubmittedRecoveryRepository implements SubmittedRecoveryReposito
                    SELECT 1
                      FROM transaction_attempts a
                     WHERE a.command_id = c.id
-                      AND (a.receipt_status IS NULL OR a.receipt_status = 'REVERTED'))
+                      AND ((a.receipt_status IS NULL AND a.send_rejected_at IS NULL)
+                            OR a.receipt_status = 'REVERTED'))
              ORDER BY c.updated_at, c.id
              FOR UPDATE OF c SKIP LOCKED
              LIMIT 1

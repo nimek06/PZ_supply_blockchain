@@ -37,7 +37,6 @@ import pl.pz.supplyblockchain.domain.TelemetryReport;
 public class SubmitStageService {
 
     private static final Pattern BYTES32 = Pattern.compile("^0x[0-9a-fA-F]{64}$");
-    private static final String DEFINITE_SEND_REJECTION = "SEND_REJECTED";
 
     private final CommandRepository commandRepository;
     private final ReportCanonicalizer reportCanonicalizer;
@@ -213,17 +212,9 @@ public class SubmitStageService {
         }
         if (latest.status() == CommandStatus.FAILED) {
             long retryAfter = replacementThreshold(latest);
-            // A definitive RPC send rejection means the signed bytes never entered the mempool.
-            // Such an attempt is historically useful, but it cannot land later and must not block
-            // the next signed report after the old deadline.
-            if (attemptRepository.hasUnresolvedAttempts(latest.id())
-                    && !DEFINITE_SEND_REJECTION.equalsIgnoreCase(latest.failureCode())) {
+            if (attemptRepository.hasUnresolvedAttempts(latest.id())) {
                 throw new DomainException(ErrorCode.STAGE_ALREADY_PENDING,
                         "the previous command has unresolved transaction attempts", retryAfter);
-            }
-            // A rejected QA report never moves the batch, so its signature cannot block the stage.
-            if (Boolean.FALSE.equals(latest.qaPassed())) {
-                return;
             }
             long confirmedNow = confirmedBlockTime.confirmedTimestamp();
             if (confirmedNow <= retryAfter) {

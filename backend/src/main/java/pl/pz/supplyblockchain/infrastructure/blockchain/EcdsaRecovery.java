@@ -36,12 +36,11 @@ public final class EcdsaRecovery {
         }
 
         int v = signature[64] & 0xff;
-        if (v >= 27) {
-            v -= 27;
+        if (v != 27 && v != 28) {
+            throw new DomainException(
+                    ErrorCode.INVALID_SIGNATURE, "signature recovery id must be 27 or 28");
         }
-        if (v != 0 && v != 1) {
-            throw new DomainException(ErrorCode.INVALID_SIGNATURE, "signature recovery id is invalid");
-        }
+        v -= 27;
 
         BigInteger r = new BigInteger(1, java.util.Arrays.copyOfRange(signature, 0, 32));
         BigInteger s = new BigInteger(1, java.util.Arrays.copyOfRange(signature, 32, 64));

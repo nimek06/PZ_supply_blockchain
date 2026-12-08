@@ -52,6 +52,6 @@ public class JpaTransactionAttemptRepository implements TransactionAttemptReposi
     @Override
     @Transactional(readOnly = true)
     public boolean hasUnresolvedAttempts(UUID commandId) {
-        return repository.existsByCommandIdAndReceiptStatusIsNull(commandId);
+        return repository.existsByCommandIdAndReceiptStatusIsNullAndSendRejectedAtIsNull(commandId);
     }
 }

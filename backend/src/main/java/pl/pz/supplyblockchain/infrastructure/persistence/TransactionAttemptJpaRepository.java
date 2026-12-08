@@ -11,5 +11,5 @@ interface TransactionAttemptJpaRepository extends JpaRepository<TransactionAttem
 
     List<TransactionAttemptEntity> findByCommandIdOrderByCreatedAtDesc(UUID commandId);
 
-    boolean existsByCommandIdAndReceiptStatusIsNull(UUID commandId);
+    boolean existsByCommandIdAndReceiptStatusIsNullAndSendRejectedAtIsNull(UUID commandId);
 }
