@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { getBatchByNumber, getBatchHistory } from '../../lib/api/batchesApi'
 import { ApiError } from '../../lib/api/client'
 import { getCommand } from '../../lib/api/commandsApi'
-import type { CommandStatus } from '../../lib/api/types'
+import type { BatchResponse, CommandStatus } from '../../lib/api/types'
 import { config } from '../../lib/config'
 import { isTerminal } from './commandPresentation'
 import type { DataSource } from './dataSource'
@@ -24,12 +24,25 @@ export const commandKeys = {
   byId: (source: DataSource, commandId: string) => ['command', source, config.chainId, commandId] as const,
 }
 
-export function useBatchByNumber(source: DataSource, batchNumber: string | null) {
+export interface BatchPolling {
+  /** Odpytuje co COMMAND_POLL_MS, dopóki warunek nie jest spełniony, np. aż etap zostanie potwierdzony. */
+  until: (batch: BatchResponse) => boolean
+}
+
+export function useBatchByNumber(source: DataSource, batchNumber: string | null, polling?: BatchPolling) {
   return useQuery({
     queryKey: batchKeys.byNumber(source, batchNumber ?? ''),
     queryFn: ({ signal }) =>
       source === 'demo' ? demoBatchByNumber(batchNumber!, signal) : getBatchByNumber(batchNumber!, signal),
     enabled: batchNumber !== null,
+    refetchInterval: polling
+      ? (query) => {
+          const { data, error } = query.state
+          if (data && polling.until(data)) return false
+          if (error instanceof ApiError && error.status !== null && error.status < 500) return false
+          return COMMAND_POLL_MS
+        }
+      : undefined,
   })
 }
 

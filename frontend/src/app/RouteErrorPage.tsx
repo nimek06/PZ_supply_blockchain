@@ -1,13 +1,16 @@
 import { isRouteErrorResponse, Link, useRouteError } from 'react-router'
 import { Alert } from '../components/ui/Alert'
+import { Band } from '../components/ui/Band'
 
 export function NotFoundPage() {
   return (
-    <Alert tone="neutral" title="Nie ma takiej strony">
-      <Link to="/" className="underline">
-        Wróć na start
-      </Link>
-    </Alert>
+    <Band>
+      <Alert tone="neutral" title="Nie ma takiej strony">
+        <Link to="/" className="underline">
+          Wróć na start
+        </Link>
+      </Alert>
+    </Band>
   )
 }
 

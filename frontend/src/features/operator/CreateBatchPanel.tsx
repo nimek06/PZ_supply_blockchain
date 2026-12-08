@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
-import { BUTTON_BASE, BUTTON_VARIANTS } from '../../components/ui/buttonStyles'
+import { buttonClass } from '../../components/ui/buttonStyles'
 import { Card } from '../../components/ui/Card'
 import { useSession } from '../../app/session'
 import { createBatch } from '../../lib/api/batchesApi'
@@ -146,7 +146,7 @@ function CreatedBatch({ intent, onNew }: { intent: CreateBatchIntent; onNew: () 
           <div className="flex flex-wrap items-center gap-3">
             <Link
               to={`/passport/${batchNumber}`}
-              className={`${BUTTON_BASE} ${BUTTON_VARIANTS.primary}`}
+              className={buttonClass('primary')}
             >
               Otwórz publiczny paszport {batchNumber}
             </Link>

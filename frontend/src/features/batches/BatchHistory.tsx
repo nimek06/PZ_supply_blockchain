@@ -1,8 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
 import { BatchTimeline } from '../../components/timeline/BatchTimeline'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
+import type { HistoryEntry } from '../../lib/api/types'
 import { batchKeys, isCursorStale, useBatchHistory } from './batchQueries'
 import type { DataSource } from './dataSource'
 import { DemoBadge } from './DemoNotice'
@@ -10,7 +12,18 @@ import { QueryError } from './QueryError'
 
 // Historia z API (zdarzenia z łańcucha), nie wyliczana z nextStage.
 // Pusta lista to "brak etapów", błąd zawsze jest widoczny jako błąd.
-export function BatchHistory({ source, batchId }: { source: DataSource; batchId: string }) {
+interface Props {
+  source: DataSource
+  batchId: string
+  /** Dodatkowa treść pod każdym wpisem, np. weryfikacja raportu w paszporcie. */
+  renderEntryExtra?: (entry: HistoryEntry) => ReactNode
+  /** Objaśnienie pod historią: skąd są dane i co strona sprawdza. */
+  footnote?: ReactNode
+}
+
+const DEFAULT_FOOTNOTE = 'Hash raportu pochodzi z blockchaina. Ten widok nie porównuje go z plikiem raportu w IPFS.'
+
+export function BatchHistory({ source, batchId, renderEntryExtra, footnote = DEFAULT_FOOTNOTE }: Props) {
   const query = useBatchHistory(source, batchId)
   const queryClient = useQueryClient()
   const restart = () => void queryClient.resetQueries({ queryKey: batchKeys.history(source, batchId), exact: true })
@@ -40,7 +53,7 @@ export function BatchHistory({ source, batchId }: { source: DataSource; batchId:
 
   return (
     <Card title={title} actions={actions}>
-      <div className="grid gap-4">
+      <div className="grid gap-6">
         {stale && (
           <Alert tone="warning" title="Historia może być nieaktualna">
             Serwer nie odczytał jeszcze najnowszych bloków. Ostatni odczytany blok: {projection.lastIndexedBlock}.
@@ -49,7 +62,11 @@ export function BatchHistory({ source, batchId }: { source: DataSource; batchId:
         {entries.length === 0 ? (
           <p className="text-sm text-muted">Brak potwierdzonych etapów. Partia czeka na pierwszy raport stacji.</p>
         ) : (
-          <BatchTimeline entries={entries} requiredConfirmations={projection.requiredConfirmations} />
+          <BatchTimeline
+            entries={entries}
+            requiredConfirmations={projection.requiredConfirmations}
+            renderEntryExtra={renderEntryExtra}
+          />
         )}
         {laterError && (isCursorStale(laterError) ? <StaleCursor onRestart={restart} /> : <QueryError error={laterError} what="historia partii" />)}
         {query.hasNextPage && !isCursorStale(laterError) && (
@@ -59,9 +76,7 @@ export function BatchHistory({ source, batchId }: { source: DataSource; batchId:
             </Button>
           </div>
         )}
-        <p className="text-sm text-muted">
-          Hash raportu pochodzi z blockchaina. Ta strona nie porównuje go z plikiem raportu w IPFS.
-        </p>
+        <p className="border-t border-line pt-4 text-sm text-muted">{footnote}</p>
       </div>
     </Card>
   )

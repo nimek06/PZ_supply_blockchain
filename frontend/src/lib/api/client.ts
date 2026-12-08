@@ -32,13 +32,22 @@ export class ApiError extends Error {
   readonly status: number | null
   readonly code: string | null
   readonly correlationId: string | null
+  /** Pełne Problem Details z backendu, np. `retryAllowedAfter` przy `STAGE_ALREADY_PENDING`. */
+  readonly problem: Problem | null
 
-  constructor(message: string, status: number | null, code: string | null, correlationId: string | null) {
+  constructor(
+    message: string,
+    status: number | null,
+    code: string | null,
+    correlationId: string | null,
+    problem: Problem | null = null,
+  ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.correlationId = correlationId
+    this.problem = problem
   }
 
   get isNetworkError(): boolean {
@@ -59,7 +68,7 @@ export function toApiError(error: unknown): ApiError {
     }
     const data: unknown = response.data
     if (isProblem(data)) {
-      return new ApiError(data.detail || data.title, response.status, data.code, data.correlationId)
+      return new ApiError(data.detail || data.title, response.status, data.code, data.correlationId, data)
     }
     return new ApiError(`Backend zwrócił ${response.status}`, response.status, null, null)
   }

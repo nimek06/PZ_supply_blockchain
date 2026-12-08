@@ -115,7 +115,7 @@ Tylko publiczne konta deweloperskie Anvila, tylko na lokalnym łańcuchu. Nigdy 
 
 W MetaMasku: dodaj sieć (RPC `http://localhost:5173/rpc` albo `http://127.0.0.1:8545`, chain ID
 `31337`, waluta `ETH`) i zaimportuj klucz konta #3 z dokumentacji Anvila. Portfel tylko podpisuje
-(logowanie, w tygodniu 6 approval QA), transakcje wysyła relayer w backendzie.
+(logowanie i approval QA), transakcje wysyła relayer w backendzie.
 
 ## Telefon, HTTPS i QR
 
@@ -131,30 +131,59 @@ W MetaMasku: dodaj sieć (RPC `http://localhost:5173/rpc` albo `http://127.0.0.1
 - Wiadomość SIWE buduje backend z `AUTH_DOMAIN` i `AUTH_URI` (domyślnie `localhost`
   i `http://localhost:5173`). Przy HTTPS albo wejściu z telefonu ustaw je na adres, pod którym
   otwierasz aplikację, inaczej portfel może ostrzec, że domena się nie zgadza.
-- To jest lokalna demonstracja. Aplikacja nie jest wdrożona na Amoy. Paszport pokazuje już
-  historię etapów, a pobranie raportu z IPFS i sprawdzenie hasha to tydzień 6.
+- To jest lokalna demonstracja. Aplikacja nie jest wdrożona na Amoy.
 
 Stan sprawdzenia (W3-07, W4-09):
 
 - skaner w Chrome na komputerze z kamerą testową: kod QR z aplikacji otwiera paszport, plik `.wasm`
   idzie z naszego serwera, żadnych zapytań poza `localhost`
 - odmowa kamery, brak kamery i brak HTTPS mają osobne komunikaty (testy z podstawioną kamerą)
-- telefon: jeszcze niesprawdzone
+- telefon: jeszcze niesprawdzone (W6-09), ani skaner, ani MetaMask Mobile z certyfikatem deweloperskim
 
 ## Paszport i historia etapów
 
 - `/passport/B-RRRR-NNNN` pokazuje partię i jej historię z `GET /batches/{batchId}/history`, bez portfela.
 - Historia to zdarzenia z łańcucha od indexera, nie wyliczenie z `nextStage`. Kolejność jak z backendu.
+- Odrzucenia są osobnymi wpisami, a kilka zgłoszeń tego samego etapu ma numer próby.
+- Czas bloku pokazujemy, gdy backend poda `blockTimestamp` (W6-01). Bez niego wpis pokazuje tylko numer bloku.
 - Strony po 20 wpisów, kolejne tylko przez `nextCursor`. Po `CURSOR_STALE` (reorg) jest przycisk
   wczytania od początku.
 - Jeden przycisk „Odśwież” odświeża partię i historię. Historia jest w backendzie, więc reload jej nie usuwa.
-- CID jest pokazany jako tekst, bez linku do bramki. Bramka działa na tym samym originie co aplikacja,
-  więc podmieniony CID z HTML-em mógłby uruchomić skrypt w aplikacji. Raport pobierzemy i sprawdzimy
-  w tygodniu 6.
-- Nic nie mówi „hash zweryfikowany”, bo przeglądarka go jeszcze nie sprawdza.
-- Dane demo (`?demo=1`): `B-2026-0007` z odrzuceniem i paginacją, `B-2026-0008` ukończona,
-  `B-2026-0009` nieaktualna, `B-2026-0010` bez etapów.
 - Po utworzeniu partii panel operatora po `CONFIRMED` daje link do paszportu tej partii.
+
+Weryfikacja raportu (`src/lib/integrity/reportIntegrity.ts`):
+
+- raport pobieramy z `/ipfs/<cid>` (proxy do Kubo), z limitem 8 s i 64 KiB
+- liczymy JCS + Keccak-256 i porównujemy z `reportHash` zdarzenia, do tego `batchId = keccak256(numer)`,
+  etap i adres stacji
+- wynik to zawsze jedno z trzech: raport zgodny, raport niezgodny albo brak możliwości weryfikacji
+  (timeout, błąd bramki, nie-JSON, za duży plik)
+- brak możliwości weryfikacji nie jest ani sukcesem, ani dowodem zmiany, można sprawdzić ponownie
+- dane zdarzenia są z historii serwera, przeglądarka nie czyta logów z węzła sama
+- kolejne sprawdzenie (np. log przez RPC) to nowa funkcja w `CHECKS`
+- CID jest tekstem, bez linku do bramki. Bramka działa na tym samym originie co aplikacja, więc podmieniony
+  CID z HTML-em mógłby uruchomić skrypt w aplikacji. Raport pokazujemy tylko jako tekst i tabelę pomiarów.
+- `VITE_IPFS_GATEWAY_URL` to prefiks razem z `/ipfs`, np. `http://127.0.0.1:8081/ipfs`
+- sprawdzone na lokalnym Kubo: bramka oddaje raport bajt w bajt taki, jak zapisał backend (`cid-version=1`)
+
+Dane demo (`?demo=1`): `B-2026-0007` z odrzuceniem i paginacją, `B-2026-0008` ukończona,
+`B-2026-0009` nieaktualna, `B-2026-0010` bez etapów, `B-2026-0011` z raportem zmienionym po zapisie
+i raportem niedostępnym w IPFS.
+
+## Panel QA
+
+- `/qa` pokazuje kolejkę `WAITING_FOR_QA` z chronionego API, odświeżaną co 5 s. Wymaga logowania kontem
+  z rolą QA (Anvil #2), w danych demo można tylko przeglądać.
+- Szczegóły: stacja, CID, hash, termin i pomiary. Przeglądarka sama liczy hash raportu i nie pozwala
+  podpisać raportu, który się z nim nie zgadza. Podpisu stacji nie pokazujemy.
+- Przed podpisem sprawdzamy: rolę, to samo konto w portfelu co w sesji, sieć 31337, domenę EIP-712 z backendu,
+  inny adres niż stacja, termin i to, czy inny operator już nie zatwierdził (`src/features/qa/approvalRules.ts`).
+- Portfel podpisuje `StageApproval`, sprawdzamy, czy podpis jest od właściwego konta, i wysyłamy go
+  do `POST /qa/candidates/{id}/approval`. Po błędzie sieci można wysłać ten sam podpis jeszcze raz.
+- Status polecenia (`GET /commands/{id}`) widzi tylko właściciel, czyli stacja, więc po zatwierdzeniu
+  panel czeka, aż publiczna projekcja partii przejdzie za ten etap.
+- Odpowiedzi 403/409/410 mają zwykłe komunikaty (`src/lib/api/problems.ts`, tam też kody błędów poleceń).
+- Testy podpisują naprawdę kluczem Anvil #2 przez podstawiony portfel i sprawdzają zgodność z wektorem T008.
 
 ## Wybór bibliotek
 

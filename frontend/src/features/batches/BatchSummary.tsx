@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { BatchQrCode } from '../../components/qr/BatchQrCode'
 import { Alert } from '../../components/ui/Alert'
 import { Badge } from '../../components/ui/Badge'
@@ -14,44 +15,54 @@ interface Props {
   source: DataSource
   updatedAt?: number
   showQr?: boolean
+  /** Akcje obok nagłówka, np. odświeżenie. */
+  actions?: ReactNode
 }
 
-export function BatchSummary({ batch, source, updatedAt, showQr = false }: Props) {
+// Stan partii jak status przesyłki: numer, jedno zdanie o tym, co dalej, pasek etapów i dane z etykiety.
+export function BatchSummary({ batch, source, updatedAt, showQr = false, actions }: Props) {
   const stale = batch.projection.stale === true
+  const qr = showQr && source === 'api'
   return (
-    <section className="rounded-lg border border-line bg-panel">
-      <div className="grid gap-5 p-4 sm:p-6">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <h2 className="text-2xl font-semibold sm:text-3xl">{`Partia ${batch.batchNumber}`}</h2>
-          {batch.completed ? <Badge tone="success">ukończona</Badge> : <Badge tone="pending">w produkcji</Badge>}
-          <DemoBadge source={source} />
+    <section className="grid gap-6 bg-panel p-5 sm:p-7">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="text-3xl font-extrabold sm:text-4xl">{`Partia ${batch.batchNumber}`}</h2>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {batch.completed ? <Badge tone="success">ukończona</Badge> : <Badge tone="pending">w produkcji</Badge>}
+            <DemoBadge source={source} />
+          </div>
         </div>
-        {stale && (
-          <Alert tone="warning" title="Dane mogą być nieaktualne">
-            Serwer nie odczytał jeszcze najnowszych bloków. Ostatni odczytany blok: {batch.projection.lastIndexedBlock}.
-          </Alert>
-        )}
-        <StageProgress batch={batch} />
-        {!batch.completed && batch.nextStage !== null && (
-          <p className="text-[15px]">
+        {actions}
+      </div>
+      {stale && (
+        <Alert tone="warning" title="Dane mogą być nieaktualne">
+          Serwer nie odczytał jeszcze najnowszych bloków. Ostatni odczytany blok: {batch.projection.lastIndexedBlock}.
+        </Alert>
+      )}
+      {batch.completed ? (
+        <p className="text-xl font-bold">Wszystkie etapy są potwierdzone w łańcuchu.</p>
+      ) : (
+        batch.nextStage !== null && (
+          <p className="text-xl font-bold">
             Czeka na raport stacji: {stageName(batch.nextStage).toLowerCase()} (etap {batch.nextStage}).
           </p>
-        )}
-      </div>
-      <div className="flex flex-col gap-6 border-t border-line bg-floor/40 p-4 sm:flex-row sm:items-start sm:justify-between sm:p-6">
+        )
+      )}
+      <StageProgress batch={batch} />
+      <div className={`grid gap-6 border-t border-line pt-5 ${qr ? 'sm:grid-cols-[1fr_auto]' : ''}`}>
         <Fields>
-          <Field label="ID partii">
+          <Field label="ID partii" wide>
             <Mono>{batch.batchId}</Mono>
           </Field>
-          <Field label="Stan odczytu">
-            blok {batch.projection.lastIndexedBlock}, wymagane potwierdzenia: {batch.projection.requiredConfirmations}
+          <Field label="Odczyt do bloku">
+            {batch.projection.lastIndexedBlock}
             {stale ? ', dane nieaktualne' : ''}
           </Field>
-          {updatedAt !== undefined && updatedAt > 0 && (
-            <Field label="Odczytano">{new Date(updatedAt).toLocaleTimeString('pl-PL')}</Field>
-          )}
+          <Field label="Wymagane potwierdzenia">{batch.projection.requiredConfirmations}</Field>
+          {updatedAt !== undefined && updatedAt > 0 && <Field label="Odczytano">{new Date(updatedAt).toLocaleTimeString('pl-PL')}</Field>}
         </Fields>
-        {showQr && source === 'api' && <BatchQrCode batchNumber={batch.batchNumber} appOrigin={window.location.origin} />}
+        {qr && <BatchQrCode batchNumber={batch.batchNumber} appOrigin={window.location.origin} />}
       </div>
     </section>
   )

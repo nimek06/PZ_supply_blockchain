@@ -1,15 +1,17 @@
 import type { ReactNode } from 'react'
+import { LABEL } from './label'
 
-// Lista "etykieta: wartość" w szczegółach partii i polecenia.
+// Dane jak na etykiecie: drobny podpis wersalikami nad wartością, dwie kolumny na szerszym ekranie.
 export function Fields({ children }: { children: ReactNode }) {
-  return <dl className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-[9rem_1fr]">{children}</dl>
+  return <dl className="grid content-start gap-x-8 gap-y-3 text-[15px] sm:grid-cols-2">{children}</dl>
 }
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
+/** wide: pole na całą szerokość, np. hash albo CID. */
+export function Field({ label, wide = false, children }: { label: string; wide?: boolean; children: ReactNode }) {
   return (
-    <>
-      <dt className="text-muted max-sm:mt-1.5">{label}</dt>
-      <dd className="min-w-0">{children}</dd>
-    </>
+    <div className={`min-w-0 ${wide ? 'sm:col-span-2' : ''}`}>
+      <dt className={LABEL}>{label}</dt>
+      <dd className="mt-0.5">{children}</dd>
+    </div>
   )
 }

@@ -14,7 +14,7 @@ export function DataSourceToggle({ source, onChange }: { source: DataSource; onC
         checked={source === 'demo'}
         onChange={(event) => onChange(event.target.checked ? 'demo' : 'api')}
       />
-      Dane demonstracyjne (nie z blockchaina)
+      Dane demonstracyjne
     </label>
   )
 }

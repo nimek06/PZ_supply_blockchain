@@ -2,23 +2,17 @@
 
 **Język:** TypeScript/TSX; Wagmi/Viem.
 
-Plan: `QaPage.tsx`, lista etapów czekających na kontrolę,
-`QaApprovalForm.tsx` i hook podpisu approval.
-Wyświetl partię, etap, zweryfikowany reportHash i wynik pomiarów przed podpisem.
+Według PDF zamknięcie kontroli wymaga klucza stacji i klucza operatora zmiany.
+QA_INSPECTOR_ROLE to nazwa techniczna uprawnienia tego operatora, trzeciego zatwierdzającego nie ma.
+Approval to podpis EIP-712 `StageApproval(batchId, stageId, reportHash, deadline)` portfelem operatora,
+bez transakcji i gazu. Relayer dołącza go do `completeStage`.
 
-Według PDF zamknięcie kontroli wymaga klucza stacji/czujnika i klucza
-operatora zmiany. QA_INSPECTOR_ROLE to nazwa techniczna uprawnienia tego
-operatora. Nie dodajemy trzeciego zatwierdzającego.
+- `QaPage.tsx` podpina portfel z wagmi, `QaWorkspace.tsx` dostaje portfel jako interfejs (`approvalWallet.ts`), dzięki temu testy podstawiają własny
+- `QaCandidateList.tsx` i `QaCandidateDetails.tsx` czytają kolejkę z chronionego API (`qaQueries.ts`), nie z historii
+- `approvalRules.ts` to warunki przed podpisem jako czyste funkcje, nowy warunek dopisuje się do `RULES`
+- `useStageApproval.ts` podpisuje, sprawdza adres podpisującego i wysyła; podpis zostaje w pamięci do ponownego wysłania
+- `ApprovalProgress.tsx` czeka na potwierdzenie przez publiczną projekcję partii, bo status polecenia widzi tylko stacja
+- `qaDemoData.ts` to kolejka demo: poprawny raport, zmieniony raport, po terminie, zatwierdzony przez innego operatora
 
-Approval to podpis EIP-712 `StageApproval(bytes32 batchId, uint32 stageId, bytes32 reportHash,
-uint256 deadline)` wykonany portfelem operatora zmiany (`signTypedData`): bez transakcji, bez gazu i bez `approveStage`.
-Frontend wysyła podpis do backendu (tabela `qa_approvals`); relayer dołącza go do `completeStage`.
-Podpis dotyczy konkretnego etapu/hash, nie przyszłych raportów; pokaż `deadline` podpisu.
-Kandydat pochodzi z chronionego API i ma już podpis stacji oraz CID;
-nie może pochodzić wyłącznie z StageCompleted, bo byłoby za późno na approval.
-Sprawdź, że operator i stacja mają różne adresy; kontrakt i tak weryfikuje oba podpisy atomowo.
-Szczegóły: [przepływ kontroli](../../../../docs/flows.md).
-
-Sprawdź właściwy chainId (domena EIP-712) i adres kontraktu, rolę QA, rejection portfela
-i wygaśnięcie podpisu. Po potwierdzeniu `completeStage` (przez backend) invaliduj queries.
-Samo połączenie portfela ani widoczny przycisk nie daje roli w kontrakcie.
+Samo połączenie portfela ani widoczny przycisk nie daje roli w kontrakcie, backend i kontrakt sprawdzają wszystko jeszcze raz.
+Szczegóły: [przepływ kontroli](../../../../docs/architecture/flows.md).
