@@ -73,6 +73,36 @@ Osoba 4 koordynuje testy integracyjne i raport demonstracji; każdy autor
 odpowiada za testy własnego modułu. Kryteria pochodzą z
 [wymagań MVP](../project/spec.md), a wymagania źródłowe z [mapy PDF](../project/source-alignment.md).
 
+## Wyniki tygodnia 6 (dwa podpisy i wznowienie)
+
+Zakres tygodnia 6 (T027 start): brak podpisu operatora, zły operator, konflikt
+approval, wygasły kandydat, wznowienie po deadline, `REJECTED` → nowy raport oraz
+reorg zdarzenia etapu 2. Restart workera, awarie Kubo/RPC i konkurencja zostają na
+tydzień 7. Autorzy uruchamiają testy swojego modułu; wyniki poniżej są jawne, a
+przypadki niewykonane nie są oznaczane jako zaliczone.
+
+**Simulator (Osoba 4) - ZROBIONE 2026-12-07.** `cd simulator && .venv/bin/python -m pytest`
+= **448 passed, 1 skipped** (było 412+1). Nowe/rozszerzone testy:
+
+| Obszar | Test | Co sprawdza |
+|---|---|---|
+| `test_approval.py` | login SIWE, `QaOperator.approve` | podpis EIP-191 sesji; podpis `StageApproval` operatora (Anvil #2), nie stacji; propagacja `409` |
+| `test_client.py` | `submit_qa_approval`, `get_qa_candidate`, `build_qa_approval` | ścieżka/nagłówki/Bearer/body, brak retry na `403`, zgodność `approvalDeadline` z podpisem, odrzucenie podpisu `StageCompletion` |
+| `test_scenario.py` | `action`/`approve`/`resume`/`completed` | walidacja akcji, `approve` poza licznikiem sekwencji, `resume` może powtórzyć etap, `approve` tylko na kroku przyjętym |
+| `test_runner.py` | przepływ dwóch kluczy | `approve` na etapie 2 i `nextStage`; odrzucenie oczekiwane/nieoczekiwane; brak klucza operatora; konflikt dwóch operatorów; `resume` → nowy raport; `completed` ostatniego etapu |
+| `test_cli_scenario.py` | `--dry-run` z `--qa-key` | plan zawiera `approve` i `completed`; brak `--qa-key`/`--qa-key-alt` to błąd użycia |
+
+**Otwarte (do wykonania przez autorów, blokada W6-04..W6-07):**
+
+| Przypadek | Moduł | Status |
+|---|---|---|
+| approval E2E (`403`/`409`/`410`), wznowienie po deadline | backend (`backend/src/test/`) | otwarte - brak `POST /approval` (W6-04) |
+| `completeStage` z/bez approval, ten sam adres, wygasły `approvalDeadline`, `StageRejected`, reorg etapu 2 | contracts (`contracts/test/`) | otwarte - do wykonania z Adamem (W6-03 jest) |
+| podpis `StageApproval` w portfelu i zgodność z `signatureVector.test.ts` | frontend (`frontend/tests/`) | otwarte - brak podpisu w `QaPage.tsx` (W6-07) |
+
+`--dry-run` i tryb accept-only **nie są** dowodem E2E; dowodem jest `nextStage`/
+`completed` z publicznej projekcji po potwierdzonym etapie.
+
 ## Dodatkowe jednorazowe demo kontraktu Amoy (T029, tydzień 9)
 
 To osobny pokaz, nie warunek lokalnego odbioru powyżej ani test w CI.

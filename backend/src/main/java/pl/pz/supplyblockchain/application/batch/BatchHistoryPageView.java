@@ -17,6 +17,7 @@ public record BatchHistoryPageView(
             String qaOperator,
             String txHash,
             long blockNumber,
+            long blockTimestamp,
             long txIndex,
             long logIndex,
             long confirmations,

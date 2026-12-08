@@ -17,6 +17,7 @@ import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,6 +34,9 @@ import pl.pz.supplyblockchain.application.ports.RelayerChainGateway;
 import pl.pz.supplyblockchain.application.ports.ReportStorage;
 import pl.pz.supplyblockchain.application.ports.ReportStorageException;
 import pl.pz.supplyblockchain.application.ports.RetryCounterRepository;
+import pl.pz.supplyblockchain.application.ports.RoleRegistry;
+import pl.pz.supplyblockchain.application.ports.QaApprovalRepository;
+import pl.pz.supplyblockchain.application.ports.StageCompletionVerifier;
 import pl.pz.supplyblockchain.application.ports.StationCertificateRepository;
 import pl.pz.supplyblockchain.application.ports.StationCertificateVerifier;
 import pl.pz.supplyblockchain.application.ports.StoredReport;
@@ -43,6 +47,12 @@ import pl.pz.supplyblockchain.application.ports.WorkerCommandPayload;
 import pl.pz.supplyblockchain.config.RelayerWorkerProperties;
 import pl.pz.supplyblockchain.domain.CommandStatus;
 import pl.pz.supplyblockchain.domain.CommandType;
+import pl.pz.supplyblockchain.domain.DomainException;
+import pl.pz.supplyblockchain.domain.ErrorCode;
+import pl.pz.supplyblockchain.domain.QaApproval;
+import pl.pz.supplyblockchain.domain.QaApprovalStatus;
+import pl.pz.supplyblockchain.domain.Role;
+import pl.pz.supplyblockchain.domain.SignatureVerification;
 import pl.pz.supplyblockchain.domain.StageCommand;
 import pl.pz.supplyblockchain.domain.StationCertificate;
 import pl.pz.supplyblockchain.domain.StationIdentityVerification;
@@ -54,6 +64,7 @@ class RelayerWorkerTest {
 
     private static final String OWNER = "worker-1";
     private static final String STATION = "0x70997970c51812dc3a010c7d01b50e0d17dc79c8";
+    private static final String QA = "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc";
     private static final String CERTIFICATE = "0xd6337752b30f2464c72077439190dafc2d68d9f20fe3bdf436d6e9b2c1c3fd3e";
     private static final Instant NOW = Instant.parse("2026-01-01T12:00:00Z");
     private static final byte[] JCS = "{\"a\":1}".getBytes(StandardCharsets.UTF_8);
@@ -66,6 +77,9 @@ class RelayerWorkerTest {
     private final ReportStorage storage = mock(ReportStorage.class);
     private final StationCertificateRepository certificates = mock(StationCertificateRepository.class);
     private final StationCertificateVerifier verifier = mock(StationCertificateVerifier.class);
+    private final QaApprovalRepository approvals = mock(QaApprovalRepository.class);
+    private final StageCompletionVerifier approvalVerifier = mock(StageCompletionVerifier.class);
+    private final RoleRegistry roleRegistry = mock(RoleRegistry.class);
     private final RelayerChainGateway gateway = mock(RelayerChainGateway.class);
     private final ConfirmedBlockTimeSource confirmedTime = mock(ConfirmedBlockTimeSource.class);
     private final RelayerTransactionSender sender = mock(RelayerTransactionSender.class);
@@ -80,7 +94,8 @@ class RelayerWorkerTest {
     void setUp() {
         worker = new RelayerWorker(
                 leases, lifecycle, payloads, commands, recovery, attempts, storage, certificates,
-                verifier, gateway, confirmedTime, sender, retryCounter, properties,
+                verifier, approvals, approvalVerifier, roleRegistry, gateway, confirmedTime,
+                sender, retryCounter, properties,
                 Clock.fixed(NOW, ZoneOffset.UTC));
         when(commands.findById(any())).thenAnswer(
                 invocation -> Optional.ofNullable(lifecycle.current(invocation.getArgument(0))));
@@ -93,6 +108,10 @@ class RelayerWorkerTest {
         when(verifier.verifyForReport(anyString(), anyString(), any(Integer.class))).thenReturn(
                 new StationIdentityVerification(
                         StationIdentityVerification.Reason.OK, "ok", null, null, null));
+        when(approvals.findActiveByCommandId(any())).thenReturn(Optional.empty());
+        when(approvalVerifier.verifyApproval(any(), anyString())).thenReturn(
+                new SignatureVerification(QA, "0x" + "d".repeat(64)));
+        when(roleRegistry.rolesOf(anyString())).thenReturn(Set.of(Role.QA_INSPECTOR_ROLE));
         when(confirmedTime.confirmedTimestamp()).thenReturn(1800000000L);
         when(storage.store(any())).thenReturn(new StoredReport("bafy-test", "kubo"));
     }
@@ -111,7 +130,7 @@ class RelayerWorkerTest {
                 org.mockito.ArgumentMatchers.argThat(value ->
                         value.status() == CommandStatus.READY_TO_SUBMIT
                                 && value.type() == CommandType.CREATE_BATCH),
-                eq(null), eq(OWNER), eq(NOW));
+                eq(null), eq(null), eq(OWNER), eq(NOW));
         assertThat(lifecycle.current(command.id()).status()).isEqualTo(CommandStatus.READY_TO_SUBMIT);
     }
 
@@ -130,7 +149,7 @@ class RelayerWorkerTest {
                 org.mockito.ArgumentMatchers.argThat(value ->
                         value.status() == CommandStatus.READY_TO_SUBMIT
                                 && "bafy-test".equals(value.cid())),
-                eq("0xsig"), eq(OWNER), eq(NOW));
+                eq("0xsig"), eq(null), eq(OWNER), eq(NOW));
         assertThat(lifecycle.current(command.id()).status()).isEqualTo(CommandStatus.READY_TO_SUBMIT);
         assertThat(lifecycle.current(command.id()).cid()).isEqualTo("bafy-test");
     }
@@ -150,7 +169,7 @@ class RelayerWorkerTest {
                 org.mockito.ArgumentMatchers.argThat(value ->
                         value.status() == CommandStatus.READY_TO_SUBMIT
                                 && "bafy-existing".equals(value.cid())),
-                eq("0xsig"), eq(OWNER), eq(NOW));
+                eq("0xsig"), eq(null), eq(OWNER), eq(NOW));
     }
 
     @Test
@@ -163,7 +182,7 @@ class RelayerWorkerTest {
         worker.runOnce();
 
         verify(storage).store(org.mockito.ArgumentMatchers.same(JCS));
-        verify(sender, never()).send(any(), any(), any(), any());
+        verify(sender, never()).send(any(), any(), any(), any(), any());
         verify(gateway, never()).getBatch(anyString());
         assertThat(lifecycle.current(command.id()).status()).isEqualTo(CommandStatus.WAITING_FOR_QA);
     }
@@ -181,7 +200,132 @@ class RelayerWorkerTest {
         verify(sender).send(
                 org.mockito.ArgumentMatchers.argThat(value ->
                         value.status() == CommandStatus.READY_TO_SUBMIT && !value.qaPassed()),
-                eq("0xsig"), eq(OWNER), eq(NOW));
+                eq("0xsig"), eq(null), eq(OWNER), eq(NOW));
+    }
+
+    @Test
+    void approvedQaStageIsSentWithBothSignatures() {
+        StageCommand command = command(CommandType.STAGE, CommandStatus.READY_TO_SUBMIT, 2, "bafy", true);
+        QaApproval approval = approval(command);
+        lifecycle.put(command);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(command));
+        when(payloads.findById(command.id())).thenReturn(Optional.of(payload(command)));
+        when(approvals.findActiveByCommandId(command.id())).thenReturn(Optional.of(approval));
+        when(gateway.getBatch(anyString())).thenReturn(new BatchState(true, 2, false));
+
+        worker.runOnce();
+
+        verify(approvalVerifier).verifyApproval(any(), eq(approval.signature()));
+        verify(roleRegistry).rolesOf(QA);
+        verify(sender).send(command, "0xsig", approval, OWNER, NOW);
+    }
+
+    @Test
+    void readyQaStageWithoutApprovalReturnsToWaitingWithoutNonce() {
+        StageCommand command = command(CommandType.STAGE, CommandStatus.READY_TO_SUBMIT, 2, "bafy", true);
+        lifecycle.put(command);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(command));
+        when(payloads.findById(command.id())).thenReturn(Optional.of(payload(command)));
+
+        worker.runOnce();
+
+        assertThat(lifecycle.current(command.id()).status()).isEqualTo(CommandStatus.WAITING_FOR_QA);
+        verify(gateway, never()).pendingNonce(anyString());
+        verify(gateway, never()).getBatch(anyString());
+        verify(sender, never()).send(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void expiredApprovalFailsBeforeSend() {
+        StageCommand command = command(CommandType.STAGE, CommandStatus.READY_TO_SUBMIT, 2, "bafy", true);
+        QaApproval approval = approval(command, 1799999999L);
+        lifecycle.put(command);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(command));
+        when(payloads.findById(command.id())).thenReturn(Optional.of(payload(command)));
+        when(approvals.findActiveByCommandId(command.id())).thenReturn(Optional.of(approval));
+        when(gateway.getBatch(anyString())).thenReturn(new BatchState(true, 2, false));
+
+        worker.runOnce();
+
+        StageCommand current = lifecycle.current(command.id());
+        assertThat(current.status()).isEqualTo(CommandStatus.FAILED);
+        assertThat(current.failureCode()).isEqualTo("APPROVAL_EXPIRED");
+        verify(sender, never()).send(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void missingQaRoleDuringPreflightFailsBeforeSend() {
+        StageCommand command = command(CommandType.STAGE, CommandStatus.READY_TO_SUBMIT, 2, "bafy", true);
+        QaApproval approval = approval(command);
+        lifecycle.put(command);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(command));
+        when(payloads.findById(command.id())).thenReturn(Optional.of(payload(command)));
+        when(approvals.findActiveByCommandId(command.id())).thenReturn(Optional.of(approval));
+        when(gateway.getBatch(anyString())).thenReturn(new BatchState(true, 2, false));
+        when(roleRegistry.rolesOf(QA)).thenReturn(Set.of());
+
+        worker.runOnce();
+
+        StageCommand current = lifecycle.current(command.id());
+        assertThat(current.status()).isEqualTo(CommandStatus.FAILED);
+        assertThat(current.failureCode()).isEqualTo("ROLE_MISSING");
+        verify(sender, never()).send(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void unavailableQaRoleRegistryRetriesInsteadOfFailing() {
+        StageCommand command = command(CommandType.STAGE, CommandStatus.READY_TO_SUBMIT, 2, "bafy", true);
+        QaApproval approval = approval(command);
+        lifecycle.put(command);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(command));
+        when(payloads.findById(command.id())).thenReturn(Optional.of(payload(command)));
+        when(approvals.findActiveByCommandId(command.id())).thenReturn(Optional.of(approval));
+        when(gateway.getBatch(anyString())).thenReturn(new BatchState(true, 2, false));
+        when(roleRegistry.rolesOf(QA)).thenThrow(
+                new DomainException(ErrorCode.DEPENDENCY_UNAVAILABLE, "rpc down"));
+
+        worker.runOnce();
+
+        StageCommand current = lifecycle.current(command.id());
+        assertThat(current.status()).isEqualTo(CommandStatus.READY_TO_SUBMIT);
+        assertThat(current.retryAt()).isEqualTo(NOW.plusSeconds(5));
+        verify(sender, never()).send(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void sameStationAndOperatorIsRejectedDuringPreflight() {
+        StageCommand command = command(CommandType.STAGE, CommandStatus.READY_TO_SUBMIT, 2, "bafy", true);
+        QaApproval approval = new QaApproval(
+                UUID.randomUUID(), command.id(), STATION, 1800000600L, "0xapproval",
+                QaApprovalStatus.PENDING, NOW);
+        lifecycle.put(command);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(command));
+        when(payloads.findById(command.id())).thenReturn(Optional.of(payload(command)));
+        when(approvals.findActiveByCommandId(command.id())).thenReturn(Optional.of(approval));
+        when(gateway.getBatch(anyString())).thenReturn(new BatchState(true, 2, false));
+        when(approvalVerifier.verifyApproval(any(), anyString())).thenReturn(
+                new SignatureVerification(STATION, "0x" + "d".repeat(64)));
+
+        worker.runOnce();
+
+        StageCommand current = lifecycle.current(command.id());
+        assertThat(current.status()).isEqualTo(CommandStatus.FAILED);
+        assertThat(current.failureCode()).isEqualTo("SAME_STATION_AND_OPERATOR");
+        verify(sender, never()).send(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void stageThreeDoesNotRequireApproval() {
+        StageCommand command = command(CommandType.STAGE, CommandStatus.READY_TO_SUBMIT, 3, "bafy", true);
+        lifecycle.put(command);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(command));
+        when(payloads.findById(command.id())).thenReturn(Optional.of(payload(command)));
+        when(gateway.getBatch(anyString())).thenReturn(new BatchState(true, 3, false));
+
+        worker.runOnce();
+
+        verify(sender).send(command, "0xsig", null, OWNER, NOW);
+        verify(approvals, never()).findActiveByCommandId(any());
     }
 
     @Test
@@ -198,7 +342,7 @@ class RelayerWorkerTest {
         StageCommand current = lifecycle.current(command.id());
         assertThat(current.status()).isEqualTo(CommandStatus.PINNING);
         assertThat(current.retryAt()).isEqualTo(NOW.plusSeconds(5));
-        verify(sender, never()).send(any(), any(), any(), any());
+        verify(sender, never()).send(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -232,7 +376,7 @@ class RelayerWorkerTest {
         assertThat(current.status()).isEqualTo(CommandStatus.FAILED);
         assertThat(current.failureCode()).isEqualTo("UNEXPECTED_STAGE");
         assertThat(current.retryAllowedAfter()).isEqualTo(1800000600L);
-        verify(sender, never()).send(any(), any(), any(), any());
+        verify(sender, never()).send(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -248,7 +392,7 @@ class RelayerWorkerTest {
         StageCommand current = lifecycle.current(command.id());
         assertThat(current.status()).isEqualTo(CommandStatus.READY_TO_SUBMIT);
         assertThat(current.retryAt()).isEqualTo(NOW.plusSeconds(5));
-        verify(sender, never()).send(any(), any(), any(), any());
+        verify(sender, never()).send(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -286,8 +430,8 @@ class RelayerWorkerTest {
     }
 
     @Test
-    void missingReceiptResendsTheStoredBytesAndKeepsSubmitted() {
-        StageCommand command = command(CommandType.STAGE, CommandStatus.SUBMITTED, 0, "bafy", true);
+    void qaRecoveryResendsStoredBytesWithoutAnotherApprovalOrOperation() {
+        StageCommand command = command(CommandType.STAGE, CommandStatus.SUBMITTED, 2, "bafy", true);
         lifecycle.put(command);
         TransactionAttempt attempt = attempt(command.id());
         when(recovery.claimNext(anyString(), any(), any())).thenReturn(
@@ -300,6 +444,8 @@ class RelayerWorkerTest {
         assertThat(lifecycle.current(command.id()).status()).isEqualTo(CommandStatus.SUBMITTED);
         verify(gateway).sendRawTransaction(attempt.signedTx());
         verify(attempts).update(any());
+        verify(approvals, never()).findActiveByCommandId(any());
+        verify(sender, never()).send(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -330,7 +476,7 @@ class RelayerWorkerTest {
         StageCommand current = lifecycle.current(command.id());
         assertThat(current.status()).isEqualTo(CommandStatus.FAILED);
         assertThat(current.failureCode()).isEqualTo("STATION_NOT_ACTIVE");
-        verify(sender, never()).send(any(), any(), any(), any());
+        verify(sender, never()).send(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -350,7 +496,7 @@ class RelayerWorkerTest {
         StageCommand current = lifecycle.current(command.id());
         assertThat(current.status()).isEqualTo(CommandStatus.READY_TO_SUBMIT);
         assertThat(current.retryAt()).isEqualTo(NOW.plusSeconds(5));
-        verify(sender, never()).send(any(), any(), any(), any());
+        verify(sender, never()).send(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -382,7 +528,7 @@ class RelayerWorkerTest {
         StageCommand current = lifecycle.current(command.id());
         assertThat(current.status()).isEqualTo(CommandStatus.FAILED);
         assertThat(current.failureCode()).isEqualTo("BATCH_ALREADY_EXISTS");
-        verify(sender, never()).send(any(), any(), any(), any());
+        verify(sender, never()).send(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -398,7 +544,7 @@ class RelayerWorkerTest {
         assertThat(lifecycle.current(command.id()).status()).isEqualTo(CommandStatus.FAILED);
         assertThat(lifecycle.current(command.id()).failureCode()).isEqualTo("DEADLINE_EXPIRED");
         assertThat(lifecycle.current(command.id()).retryAllowedAfter()).isEqualTo(1800000600L);
-        verify(sender, never()).send(any(), any(), any(), any());
+        verify(sender, never()).send(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -412,7 +558,7 @@ class RelayerWorkerTest {
         worker.runOnce();
 
         assertThat(lifecycle.current(command.id()).status()).isEqualTo(CommandStatus.WAITING_FOR_QA);
-        verify(sender, never()).send(any(), any(), any(), any());
+        verify(sender, never()).send(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -429,7 +575,7 @@ class RelayerWorkerTest {
         StageCommand current = lifecycle.current(command.id());
         assertThat(current.status()).isEqualTo(CommandStatus.FAILED);
         assertThat(current.failureCode()).isEqualTo("RETRY_LIMIT_EXCEEDED");
-        verify(sender, never()).send(any(), any(), any(), any());
+        verify(sender, never()).send(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -468,7 +614,17 @@ class RelayerWorkerTest {
         assertThat(lifecycle.current(waiting.id()).status()).isEqualTo(CommandStatus.FAILED);
         verify(sender).send(
                 org.mockito.ArgumentMatchers.argThat(value -> value.id().equals(ready.id())),
-                eq("0xsig"), eq(OWNER), eq(NOW));
+                eq("0xsig"), eq(null), eq(OWNER), eq(NOW));
+    }
+
+    private QaApproval approval(StageCommand command) {
+        return approval(command, 1800000600L);
+    }
+
+    private QaApproval approval(StageCommand command, long deadline) {
+        return new QaApproval(
+                UUID.randomUUID(), command.id(), QA, deadline, "0xapproval",
+                QaApprovalStatus.PENDING, NOW);
     }
 
     private WorkerCommandPayload payload(StageCommand command) {
@@ -496,7 +652,7 @@ class RelayerWorkerTest {
                 UUID.randomUUID(), commandId, STATION,
                 java.math.BigDecimal.ONE, "0x" + "d".repeat(64), "0xraw",
                 "0x" + "e".repeat(64), java.math.BigDecimal.ONE, java.math.BigDecimal.TEN,
-                java.math.BigDecimal.valueOf(21000), NOW, null, null, null, NOW);
+                java.math.BigDecimal.valueOf(21000), NOW, null, null, null, null, NOW);
     }
 
     private static final class FakeLifecycle implements CommandLifecycleRepository {

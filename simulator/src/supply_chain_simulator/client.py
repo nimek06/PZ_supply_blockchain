@@ -35,6 +35,7 @@ from supply_chain_simulator.models import (
     Report,
     SafeInt,
     Signature65,
+    StageApprovalMessage,
     StageCompletionMessage,
     StationCertificate,
     StrictModel,
@@ -58,6 +59,8 @@ BATCHES_PATH = "/api/v1/batches"
 BATCH_PATH = "/api/v1/batches/{batch_id}"
 CHALLENGES_PATH = "/api/v1/auth/challenges"
 SESSIONS_PATH = "/api/v1/auth/sessions"
+QA_CANDIDATE_PATH = "/api/v1/qa/candidates/{command_id}"
+QA_APPROVAL_PATH = "/api/v1/qa/candidates/{command_id}/approval"
 ADDRESS_PATTERN = r"^0x[0-9a-fA-F]{40}$"
 
 HTTP_OK = 200
@@ -206,6 +209,49 @@ class BatchResponse(ResponseModel):
     projection: BatchProjection
 
 
+class CandidateDomain(ResponseModel):
+    """Domena EIP-712 z kandydata QA (`Eip712Domain` z OpenAPI; pola tolerancyjnie)."""
+
+    name: str | None = None
+    version: str | None = None
+    chainId: SafeInt | None = None
+    verifyingContract: str | None = None
+
+
+class QaCandidate(ResponseModel):
+    """`200 QaCandidate`: dane kandydata do decyzji operatora zmiany.
+
+    Endpoint jest chroniony (`QA_INSPECTOR_ROLE`), a odpowiedź nie zawiera podpisu
+    stacji ani diagnostyki relayera. Model przyjmuje dodatkowe pola (`extra=\"allow\"`),
+    bo odpowiedź należy do backendu; do podpisania `StageApproval` potrzebujemy
+    `batchId`, `stageId`, `reportHash` i `approvalDeadlineSuggested`.
+    """
+
+    commandId: str
+    batchId: Hex32 | None = None
+    batchNumber: str | None = None
+    stageId: SafeInt | None = None
+    station: str | None = None
+    reportHash: Hex32 | None = None
+    cid: str | None = None
+    deadline: SafeInt | None = None
+    approvalDeadlineSuggested: SafeInt | None = None
+    approvalState: str | None = None
+    domain: CandidateDomain | None = None
+
+
+class QaApprovalRequest(StrictModel):
+    """Treść `POST /api/v1/qa/candidates/{commandId}/approval`.
+
+    Ścisła (`extra=\"forbid\"`), zgodna z `QaApprovalRequest` w OpenAPI: tylko
+    `approvalDeadline` i 65-bajtowy podpis EIP-712 `StageApproval`. Buduj przez
+    `build_qa_approval`, żeby podpisany `deadline` równał się `approvalDeadline`.
+    """
+
+    approvalDeadline: SafeInt
+    signature: Signature65
+
+
 class StageSubmission(StrictModel):
     """Treść `POST /api/v1/batches/{batchId}/stages`.
 
@@ -274,6 +320,47 @@ def build_stage_submission(
         stationCertificateId=certificate.payload.certificateId,
         reportHash=expected.reportHash,
         deadline=deadline,
+        signature=signed.signature,
+    )
+
+
+def build_qa_approval(
+    signed: SignedTypedData,
+    *,
+    batch_id: str,
+    stage_id: int,
+    report_hash: str,
+    approval_deadline: int,
+) -> QaApprovalRequest:
+    """Buduje approval operatora i sprawdza, że odpowiada podpisanemu zamiarowi.
+
+    Zamiar operatora to digest EIP-712 `StageApproval`. Approval dotyczy
+    konkretnego raportu (hash), więc przed wysłaniem sprawdzamy typ podpisu i
+    każdą podpisaną wartość (`batchId`, `stageId`, `reportHash`, `deadline`).
+    `approvalDeadline` w żądaniu musi równać się podpisanemu `deadline`
+    (`docs/protocol.md`, `docs/quality-approval.md`). Nie buduj approval z
+    podpisu stacji (`StageCompletion`) ani z innego etapu.
+    """
+    if signed.primaryType != "StageApproval":
+        raise SubmissionError(
+            f"approval wymaga podpisu StageApproval, a otrzymano {signed.primaryType}"
+        )
+
+    expected = StageApprovalMessage(
+        batchId=batch_id,
+        stageId=stage_id,
+        reportHash=report_hash,
+        deadline=approval_deadline,
+    )
+    for field, value in message_payload(expected).items():
+        if signed.message.get(field) != value:
+            raise SubmissionError(
+                f"podpisany {field}={signed.message.get(field)!r} nie odpowiada "
+                f"kandydatowi ({value!r})"
+            )
+
+    return QaApprovalRequest(
+        approvalDeadline=approval_deadline,
         signature=signed.signature,
     )
 
@@ -364,13 +451,9 @@ class SimulatorApiClient:
         Endpoint jest prywatny (właściciel albo Admin), więc potrzebny jest
         token Bearer. `404` oznacza nieznane polecenie.
         """
-        text = command_id.strip() if isinstance(command_id, str) else ""
-        if not text or "/" in text or any(character.isspace() for character in text):
-            raise ValueError("commandId musi być niepustym identyfikatorem bez spacji i '/'")
-
         response = self._request(
             "GET",
-            COMMANDS_PATH.format(command_id=text),
+            COMMANDS_PATH.format(command_id=self._require_command_id(command_id)),
             expected_status=HTTP_OK,
         )
         return self._parse(response, CommandStatus, "200 CommandStatus")
@@ -448,6 +531,43 @@ class SimulatorApiClient:
         )
         return self._parse(response, BatchResponse, "200 BatchResponse")
 
+    def get_qa_candidate(self, command_id: str) -> QaCandidate:
+        """Odczytuje kandydata QA (`GET /api/v1/qa/candidates/{commandId}`).
+
+        Endpoint jest chroniony (`QA_INSPECTOR_ROLE`), więc potrzebny token Bearer
+        operatora zmiany. Odpowiedź nie zawiera podpisu stacji ani diagnostyki
+        relayera; `404` oznacza nieznane polecenie.
+        """
+        if self._token is None:
+            raise ValueError("odczyt kandydata QA wymaga tokenu Bearer operatora")
+        response = self._request(
+            "GET",
+            QA_CANDIDATE_PATH.format(command_id=self._require_command_id(command_id)),
+            expected_status=HTTP_OK,
+        )
+        return self._parse(response, QaCandidate, "200 QaCandidate")
+
+    def submit_qa_approval(
+        self, command_id: str, approval: QaApprovalRequest
+    ) -> CommandStatus:
+        """Wysyła approval operatora (`POST .../approval`) i zwraca status polecenia.
+
+        Backend odzyskuje adres z podpisu i sprawdza sesję, aktualną rolę QA oraz
+        deadline. `200` zwraca też idempotentne powtórzenie tego samego operatora;
+        `403` (brak roli / zły podpis / adres stacji), `409` (konflikt approval) i
+        `410` (wygasły kandydat) opisują odrzucenie. Approval dotyczy raportu
+        (hash), nie pojedynczej próby; retry wysyła identyczne bajty.
+        """
+        if self._token is None:
+            raise ValueError("approval wymaga tokenu Bearer operatora zmiany (rola QA)")
+        response = self._request(
+            "POST",
+            QA_APPROVAL_PATH.format(command_id=self._require_command_id(command_id)),
+            body=approval.model_dump(mode="json"),
+            expected_status=HTTP_OK,
+        )
+        return self._parse(response, CommandStatus, "200 CommandStatus")
+
     def close(self) -> None:
         """Zamyka klienta HTTP, jeśli należy do tego obiektu."""
         if self._owns_client:
@@ -460,6 +580,14 @@ class SimulatorApiClient:
         self.close()
 
     # --- wewnętrzne ---
+
+    @staticmethod
+    def _require_command_id(command_id: str) -> str:
+        """Waliduje `commandId`: niepusty identyfikator bez spacji i `/`."""
+        text = command_id.strip() if isinstance(command_id, str) else ""
+        if not text or "/" in text or any(character.isspace() for character in text):
+            raise ValueError("commandId musi być niepustym identyfikatorem bez spacji i '/'")
+        return text
 
     def _headers(self) -> dict[str, str]:
         """Nagłówki żądania: JSON, User-Agent i opcjonalny token Bearer."""

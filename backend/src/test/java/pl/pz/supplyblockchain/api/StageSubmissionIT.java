@@ -15,7 +15,14 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -28,12 +35,15 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import pl.pz.supplyblockchain.application.SubmitStageService;
+import pl.pz.supplyblockchain.application.commands.SubmitStageCommand;
 import pl.pz.supplyblockchain.application.ports.ConfirmedBlockTimeSource;
 import pl.pz.supplyblockchain.application.ports.StationCertificateRepository;
 import pl.pz.supplyblockchain.application.ports.StationCertificateVerifier;
 import pl.pz.supplyblockchain.application.ports.StationRegistryException;
 import pl.pz.supplyblockchain.domain.StationCertificate;
 import pl.pz.supplyblockchain.domain.StationIdentityVerification;
+import pl.pz.supplyblockchain.domain.TelemetryReport;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -56,6 +66,9 @@ class StageSubmissionIT {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private SubmitStageService submitStageService;
 
     @Autowired
     private StationCertificateRepository certificateRepository;
@@ -129,6 +142,43 @@ class StageSubmissionIT {
         }
 
         assertThat(commandCount(batchId)).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentIdenticalSubmissionsReturnSameCommandAndCreateOneRow() throws Exception {
+        TelemetryReport report = objectMapper.treeToValue(vector.get("report"), TelemetryReport.class);
+        JsonNode completion = vector.get("stageCompletion");
+        SubmitStageCommand command = new SubmitStageCommand(
+                report.batchId(), report, CERTIFICATE_ID, vector.get("reportHash").asString(),
+                completion.get("message").get("deadline").asLong(),
+                completion.get("signature").asString(), Optional.empty());
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+
+        try {
+            Callable<UUID> submission = () -> {
+                ready.countDown();
+                if (!start.await(5, TimeUnit.SECONDS)) {
+                    throw new AssertionError("timed out waiting for concurrent submissions");
+                }
+                return submitStageService.submit(command).id();
+            };
+            Future<UUID> first = executor.submit(submission);
+            Future<UUID> second = executor.submit(submission);
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+
+            UUID firstId = first.get(10, TimeUnit.SECONDS);
+            UUID secondId = second.get(10, TimeUnit.SECONDS);
+
+            assertThat(secondId).isEqualTo(firstId);
+            assertThat(commandCount(report.batchId())).isEqualTo(1);
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+            executor.awaitTermination(5, TimeUnit.SECONDS);
+        }
     }
 
     @Test
@@ -290,7 +340,7 @@ class StageSubmissionIT {
     }
 
     @Test
-    void failedCommandWithDefiniteSendRejectionCanBeReplacedAfterDeadline() throws Exception {
+    void failedSendRejectionWithUnresolvedAttemptReturns409AfterDeadline() throws Exception {
         String batchId = vector.get("report").get("batchId").asString();
         int stageId = vector.get("report").get("stageId").asInt();
         UUID failedId = UUID.randomUUID();
@@ -303,6 +353,30 @@ class StageSubmissionIT {
         mockMvc.perform(post("/api/v1/batches/{batchId}/stages", batchId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(stageBody("stageCompletion")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("STAGE_ALREADY_PENDING"))
+                .andExpect(jsonPath("$.retryAllowedAfter").value(deadline));
+
+        assertThat(commandCount(batchId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "SELECT status FROM commands WHERE id = ?", String.class, failedId))
+                .isEqualTo("FAILED");
+    }
+
+    @Test
+    void failedSendRejectionMarkedTerminalCanBeReplacedAfterDeadline() throws Exception {
+        String batchId = vector.get("report").get("batchId").asString();
+        int stageId = vector.get("report").get("stageId").asInt();
+        UUID failedId = UUID.randomUUID();
+        long deadline = 1800000600L;
+        insertCommand(failedId, batchId, stageId, OLD_DIGEST, deadline, null,
+                "FAILED", "SEND_REJECTED", null, null);
+        insertAttempt(failedId, null, Instant.now());
+        when(confirmedBlockTime.confirmedTimestamp()).thenReturn(deadline + 1);
+
+        mockMvc.perform(post("/api/v1/batches/{batchId}/stages", batchId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(stageBody("stageCompletion")))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("ACCEPTED"));
 
@@ -310,6 +384,12 @@ class StageSubmissionIT {
         assertThat(jdbc.queryForObject(
                 "SELECT status FROM commands WHERE id = ?", String.class, failedId))
                 .isEqualTo("FAILED");
+        assertThat(jdbc.queryForObject(
+                "SELECT receipt_status FROM transaction_attempts WHERE command_id = ?",
+                String.class, failedId)).isNull();
+        assertThat(jdbc.queryForObject(
+                "SELECT send_rejected_at FROM transaction_attempts WHERE command_id = ?",
+                Timestamp.class, failedId)).isNotNull();
     }
 
     @Test
@@ -379,22 +459,23 @@ class StageSubmissionIT {
     }
 
     @Test
-    void failedQaRejectedCommandIsReplacedImmediately() throws Exception {
+    void failedQaRejectedCommandBeforeConfirmedDeadlineReturns409() throws Exception {
         String batchId = vector.get("report").get("batchId").asString();
         int stageId = vector.get("report").get("stageId").asInt();
         UUID failedId = UUID.randomUUID();
-        insertCommand(failedId, batchId, stageId, OLD_DIGEST, 1800000600L, null,
+        long deadline = 1800000600L;
+        insertCommand(failedId, batchId, stageId, OLD_DIGEST, deadline, null,
                 "FAILED", "DEADLINE_EXPIRED", null, null, false);
-        when(confirmedBlockTime.confirmedTimestamp()).thenThrow(
-                new pl.pz.supplyblockchain.application.ports.ChainUnavailableException("must not be read", null));
+        when(confirmedBlockTime.confirmedTimestamp()).thenReturn(deadline);
 
         mockMvc.perform(post("/api/v1/batches/{batchId}/stages", batchId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(stageBody("stageCompletion")))
-                .andExpect(status().isAccepted())
-                .andExpect(jsonPath("$.status").value("ACCEPTED"));
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("STAGE_ALREADY_PENDING"))
+                .andExpect(jsonPath("$.retryAllowedAfter").value(deadline));
 
-        assertThat(commandCount(batchId)).isEqualTo(2);
+        assertThat(commandCount(batchId)).isEqualTo(1);
     }
 
     @Test
@@ -492,13 +573,18 @@ class StageSubmissionIT {
     }
 
     private void insertAttempt(UUID commandId, String receiptStatus) {
+        insertAttempt(commandId, receiptStatus, null);
+    }
+
+    private void insertAttempt(UUID commandId, String receiptStatus, Instant sendRejectedAt) {
         String suffix = UUID.randomUUID().toString().replace("-", "");
         jdbc.update("""
                 INSERT INTO transaction_attempts (
                     id, command_id, relayer_address, tx_nonce, tx_hash, signed_tx,
                     calldata_hash, max_priority_fee_per_gas, max_fee_per_gas, gas_limit,
-                    broadcast_at, receipt_block, receipt_block_hash, receipt_status, created_at)
-                VALUES (?, ?, ?, 1, ?, '0xsigned', ?, ?, ?, 21000, ?, ?, ?, ?, ?)
+                    broadcast_at, receipt_block, receipt_block_hash, receipt_status,
+                    send_rejected_at, created_at)
+                VALUES (?, ?, ?, 1, ?, '0xsigned', ?, ?, ?, 21000, ?, ?, ?, ?, ?, ?)
                 """,
                 UUID.randomUUID(),
                 commandId,
@@ -511,6 +597,7 @@ class StageSubmissionIT {
                 receiptStatus == null ? null : 123L,
                 receiptStatus == null ? null : "0x" + "4".repeat(64),
                 receiptStatus,
+                sendRejectedAt == null ? null : Timestamp.from(sendRejectedAt),
                 Timestamp.from(Instant.now().minusSeconds(30)));
     }
 }

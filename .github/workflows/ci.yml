@@ -1,10 +1,6 @@
-# Szkielet CI (T010, osoba 4) - joby: contracts, simulator, backend.
-# Do przekazania osobie 1, która rozwija workflow od tygodnia 2.
-#
-# Zasady z docs/testing.md: CI nie wymaga dostępu do Amoy ani Pinaty, testy
-# Pythona nie używają sieci, a job backendu startuje dopiero po inicjalizacji
-# Mavena (bez pom.xml job przechodzi z komunikatem, nie udaje zielonych testów).
-# Job frontendu: lint, testy (w tym wspólny wektor podpisu) i build z type-checkiem.
+# CI repozytorium PZ_supply_blockchain (T028 / W7-03).
+# Cztery niezależne joby: contracts, simulator, backend (z PostgreSQL 16 dla *IT), frontend.
+# Bez zależności od publicznego Amoy ani Pinaty (DEC-17).
 name: CI
 
 on:
@@ -39,7 +35,11 @@ jobs:
         run: forge fmt --check
       - name: Kompilacja
         run: forge build
-      - name: Testy kontraktów
+      - name: Aktualność shared/abi/SupplyChain.abi.json
+        run: |
+          forge inspect SupplyChain abi --json > /tmp/SupplyChain.abi.json
+          diff -u ../shared/abi/SupplyChain.abi.json /tmp/SupplyChain.abi.json
+      - name: Testy kontraktów (unit, fuzz, invariant, gas)
         run: forge test -vv
 
   simulator:
@@ -61,35 +61,45 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
-      - name: Smoke CLI (kryterium tygodnia 1)
+      - name: Smoke CLI
         run: python -m supply_chain_simulator --version
       - name: Testy symulatora
         run: python -m pytest -q
 
   backend:
-    name: backend (maven)
+    name: backend (maven + postgres IT)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: supply_chain_test
+          POSTGRES_USER: supply_user
+          POSTGRES_PASSWORD: supply_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U supply_user -d supply_chain_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
     defaults:
       run:
         working-directory: backend
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      # Do czasu inicjalizacji backendu (Mikołaj, tydzień 1) nie ma czego
-      # budować: bez tego kroku job świeciłby na czerwono bez powodu.
-      - name: Backend jeszcze nie istnieje
-        if: hashFiles('backend/pom.xml') == ''
-        run: |
-          echo "::notice title=Backend::Brak backend/pom.xml - moduł nie jest jeszcze zainicjalizowany; job przechodzi bez testów."
       - name: Java 21 (temurin)
-        if: hashFiles('backend/pom.xml') != ''
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
           cache: maven
-      - name: Testy backendu
-        if: hashFiles('backend/pom.xml') != ''
+      - name: Testy jednostkowe i integracyjne PostgreSQL (*IT)
+        env:
+          TEST_DB_URL: jdbc:postgresql://127.0.0.1:5432/supply_chain_test
+          TEST_DB_USER: supply_user
+          TEST_DB_PASSWORD: supply_password
         run: ./mvnw -B -ntp verify
 
   frontend:

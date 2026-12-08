@@ -29,7 +29,6 @@ import org.web3j.protocol.core.methods.response.EthLog;
 import org.web3j.protocol.core.methods.response.Log;
 import org.web3j.tx.Contract;
 import org.web3j.utils.Numeric;
-import tools.jackson.databind.ObjectMapper;
 import pl.pz.supplyblockchain.application.ports.BlockAnchor;
 import pl.pz.supplyblockchain.application.ports.ChainEvent;
 import pl.pz.supplyblockchain.application.ports.ChainEventStore;
@@ -37,16 +36,28 @@ import pl.pz.supplyblockchain.application.ports.IndexerCheckpoint;
 import pl.pz.supplyblockchain.config.ChainIndexerProperties;
 import pl.pz.supplyblockchain.config.ChainProperties;
 import pl.pz.supplyblockchain.domain.DeploymentId;
+import tools.jackson.databind.ObjectMapper;
 
 public class ChainEventIndexer {
 
     private static final Logger LOG = LoggerFactory.getLogger(ChainEventIndexer.class);
     private static final int MAX_REORG_ANCHORS = 64;
     private static final String ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+    private static final String ZERO_BYTES32 = "0x" + "00".repeat(32);
 
     private static final Event BATCH_CREATED = new Event(
             "BatchCreated",
             List.of(new TypeReference<Bytes32>(true) {}, new TypeReference<Utf8String>() {}));
+    private static final Event BATCH_METADATA_SET = new Event(
+            "BatchMetadataSet",
+            List.of(
+                    new TypeReference<Bytes32>(true) {},
+                    new TypeReference<Utf8String>() {},
+                    new TypeReference<Bytes32>() {},
+                    new TypeReference<Utf8String>() {}));
+    private static final Event BATCH_COMPONENT_LINKED = new Event(
+            "BatchComponentLinked",
+            List.of(new TypeReference<Bytes32>(true) {}, new TypeReference<Bytes32>(true) {}));
     private static final Event STAGE_COMPLETED = new Event(
             "StageCompleted",
             List.of(
@@ -64,10 +75,28 @@ public class ChainEventIndexer {
                     new TypeReference<Address>(true) {},
                     new TypeReference<Bytes32>() {},
                     new TypeReference<Utf8String>() {}));
+    private static final Event TRANSIT_CHECKPOINT_RECORDED = new Event(
+            "TransitCheckpointRecorded",
+            List.of(
+                    new TypeReference<Bytes32>(true) {},
+                    new TypeReference<Uint32>() {},
+                    new TypeReference<Address>(true) {},
+                    new TypeReference<Bytes32>() {},
+                    new TypeReference<Utf8String>() {}));
+    private static final Event BATCH_RECALLED = new Event(
+            "BatchRecalled",
+            List.of(
+                    new TypeReference<Bytes32>(true) {},
+                    new TypeReference<Bytes32>() {},
+                    new TypeReference<Utf8String>() {}));
     private static final Map<String, Event> EVENTS = Map.of(
             EventEncoder.encode(BATCH_CREATED), BATCH_CREATED,
+            EventEncoder.encode(BATCH_METADATA_SET), BATCH_METADATA_SET,
+            EventEncoder.encode(BATCH_COMPONENT_LINKED), BATCH_COMPONENT_LINKED,
             EventEncoder.encode(STAGE_COMPLETED), STAGE_COMPLETED,
-            EventEncoder.encode(STAGE_REJECTED), STAGE_REJECTED);
+            EventEncoder.encode(STAGE_REJECTED), STAGE_REJECTED,
+            EventEncoder.encode(TRANSIT_CHECKPOINT_RECORDED), TRANSIT_CHECKPOINT_RECORDED,
+            EventEncoder.encode(BATCH_RECALLED), BATCH_RECALLED);
 
     private final Web3j web3j;
     private final ChainProperties chainProperties;
@@ -118,16 +147,17 @@ public class ChainEventIndexer {
 
         if (nextBlock > head) {
             IndexerCheckpoint current = checkpoint.orElseThrow();
-            String headHash = blockHash(head);
-            if (head == current.blockNumber() && !headHash.equalsIgnoreCase(current.blockHash())) {
+            BlockHeader headBlock = readBlock(head);
+            if (head == current.blockNumber() && !headBlock.hash().equalsIgnoreCase(current.blockHash())) {
                 throw new IllegalStateException("checkpoint block changed without a common anchor");
             }
             List<BlockAnchor> anchors = readAnchors(head);
             if (!anchors.isEmpty()
-                    && !anchors.getLast().blockHash().equalsIgnoreCase(headHash)) {
+                    && !anchors.getLast().blockHash().equalsIgnoreCase(headBlock.hash())) {
                 throw new IOException("chain changed while refreshing block anchors");
             }
-            eventStore.applyRange(deploymentId, List.of(), head, headHash, anchors);
+            eventStore.applyRange(
+                    deploymentId, List.of(), head, headBlock.hash(), headBlock.timestamp(), anchors);
             return;
         }
 
@@ -165,13 +195,11 @@ public class ChainEventIndexer {
         }
 
         boolean mismatch = false;
-        Long commonBlock = null;
-        String commonHash = null;
+        BlockHeader commonBlock = null;
         for (BlockAnchor anchor : anchors) {
-            String currentHash = blockHashOrNull(anchor.blockNumber());
-            if (currentHash != null && currentHash.equalsIgnoreCase(anchor.blockHash())) {
-                commonBlock = anchor.blockNumber();
-                commonHash = currentHash;
+            BlockHeader current = readBlockOrNull(anchor.blockNumber());
+            if (current != null && current.hash().equalsIgnoreCase(anchor.blockHash())) {
+                commonBlock = current;
                 break;
             }
             mismatch = true;
@@ -180,8 +208,9 @@ public class ChainEventIndexer {
             return checkpoint.blockNumber() + 1;
         }
 
-        long ancestor = commonBlock == null ? indexerProperties.deploymentBlock() - 1 : commonBlock;
-        String ancestorHash = commonHash == null ? blockHash(ancestor) : commonHash;
+        BlockHeader ancestor = commonBlock == null
+                ? readBlock(Math.max(0L, indexerProperties.deploymentBlock() - 1))
+                : commonBlock;
         if (commonBlock == null) {
             LOG.error(
                     "no common block anchor within {} blocks for deployment {}; rescanning from block {}",
@@ -189,14 +218,14 @@ public class ChainEventIndexer {
                     deploymentId,
                     indexerProperties.deploymentBlock());
         } else {
-            LOG.warn("chain reorganization detected for {} at block {}", deploymentId, ancestor);
+            LOG.warn("chain reorganization detected for {} at block {}", deploymentId, ancestor.number());
         }
-        eventStore.rewind(deploymentId, ancestor, ancestorHash);
-        return ancestor + 1;
+        eventStore.rewind(deploymentId, ancestor.number(), ancestor.hash(), ancestor.timestamp());
+        return ancestor.number() + 1;
     }
 
     private void scanRange(long fromBlock, long toBlock) throws IOException {
-        String hashBeforeLogQueries = blockHash(toBlock);
+        BlockHeader beforeLogQueries = readBlock(toBlock);
         List<ChainEvent> events = new ArrayList<>();
         for (Map.Entry<String, Event> entry : EVENTS.entrySet()) {
             EthFilter filter = new EthFilter(
@@ -216,30 +245,32 @@ public class ChainEventIndexer {
                 if (!chainProperties.contractAddress().equalsIgnoreCase(log.getAddress())) {
                     continue;
                 }
-                ChainEvent event = decode(log);
-                if (event.blockNumber() < fromBlock || event.blockNumber() > toBlock) {
+                ChainEvent decoded = decode(log);
+                if (decoded.blockNumber() < fromBlock || decoded.blockNumber() > toBlock) {
                     throw new IOException("RPC returned a log outside the requested block range");
                 }
-                if (!blockHash(event.blockNumber()).equalsIgnoreCase(event.blockHash())) {
+                BlockHeader logBlock = readBlock(decoded.blockNumber());
+                if (!logBlock.hash().equalsIgnoreCase(decoded.blockHash())) {
                     throw new IOException("log block hash no longer matches canonical chain");
                 }
-                events.add(event);
+                events.add(decoded.withBlockTimestamp(logBlock.timestamp()));
             }
         }
         events.sort(Comparator.comparingLong(ChainEvent::blockNumber)
                 .thenComparingLong(ChainEvent::transactionIndex)
                 .thenComparingLong(ChainEvent::logIndex));
 
-        String endHash = blockHash(toBlock);
-        if (!hashBeforeLogQueries.equalsIgnoreCase(endHash)) {
+        BlockHeader endBlock = readBlock(toBlock);
+        if (!beforeLogQueries.hash().equalsIgnoreCase(endBlock.hash())) {
             throw new IOException("chain changed while scanning block range");
         }
         List<BlockAnchor> anchors = readAnchors(toBlock);
         if (!anchors.isEmpty()
-                && !anchors.getLast().blockHash().equalsIgnoreCase(endHash)) {
+                && !anchors.getLast().blockHash().equalsIgnoreCase(endBlock.hash())) {
             throw new IOException("chain changed while refreshing block anchors");
         }
-        eventStore.applyRange(deploymentId, events, toBlock, endHash, anchors);
+        eventStore.applyRange(
+                deploymentId, events, toBlock, endBlock.hash(), endBlock.timestamp(), anchors);
     }
 
     private List<BlockAnchor> readAnchors(long endBlock) throws IOException {
@@ -248,28 +279,48 @@ public class ChainEventIndexer {
                 endBlock - Math.min(indexerProperties.reorgWindowBlocks(), MAX_REORG_ANCHORS) + 1);
         List<BlockAnchor> anchors = new ArrayList<>();
         for (long block = first; block <= endBlock; block++) {
-            anchors.add(new BlockAnchor(block, blockHash(block)));
+            anchors.add(new BlockAnchor(block, readBlock(block).hash()));
         }
         return anchors;
     }
 
-    private String blockHash(long blockNumber) throws IOException {
-        String hash = blockHashOrNull(blockNumber);
-        if (hash == null || hash.isBlank()) {
+    private BlockHeader readBlock(long blockNumber) throws IOException {
+        BlockHeader block = readBlockOrNull(blockNumber);
+        if (block == null) {
             throw new IOException("RPC returned no block at height " + blockNumber);
         }
-        return hash.toLowerCase(Locale.ROOT);
+        return block;
     }
 
-    private String blockHashOrNull(long blockNumber) throws IOException {
+    private BlockHeader readBlockOrNull(long blockNumber) throws IOException {
         EthBlock response = web3j.ethGetBlockByNumber(
                         DefaultBlockParameter.valueOf(BigInteger.valueOf(blockNumber)), false)
                 .send();
+        if (response == null) {
+            throw new IOException("RPC returned null block response at height " + blockNumber);
+        }
+        if (response.hasError()) {
+            throw new IOException("eth_getBlockByNumber failed: " + response.getError().getMessage());
+        }
         EthBlock.Block block = response.getBlock();
-        return block == null ? null : block.getHash();
+        if (block == null || block.getHash() == null || block.getHash().isBlank()) {
+            return null;
+        }
+        BigInteger timestamp = block.getTimestamp();
+        if (timestamp == null || timestamp.signum() < 0) {
+            throw new IOException("RPC returned invalid timestamp for block " + blockNumber);
+        }
+        return new BlockHeader(
+                blockNumber,
+                block.getHash().toLowerCase(Locale.ROOT),
+                timestamp.longValueExact());
     }
 
     ChainEvent decode(Log log) throws IOException {
+        return decode(log, 0L);
+    }
+
+    ChainEvent decode(Log log, long blockTimestamp) throws IOException {
         Event event = EVENTS.get(log.getTopics().getFirst().toLowerCase(Locale.ROOT));
         if (event == null) {
             throw new IOException("unknown event topic in log " + log.getTransactionHash());
@@ -288,24 +339,43 @@ public class ChainEventIndexer {
         String reportHash = null;
         String cid = null;
         String batchNumber = null;
-        if ("BatchCreated".equals(eventType)) {
-            batchNumber = string(data.get(0));
-        } else {
-            stageId = ((Uint32) data.get(0)).getValue().intValueExact();
-            station = address(indexed.get(1));
-            int reportHashIndex;
-            int cidIndex;
-            if ("StageCompleted".equals(eventType)) {
+        String productType = null;
+        String dppMetadataHash = null;
+        String dppIpfsCid = null;
+        String componentBatchId = null;
+        String recallReasonHash = null;
+        String recallReasonCid = null;
+        switch (eventType) {
+            case "BatchCreated" -> batchNumber = string(data.get(0));
+            case "BatchMetadataSet" -> {
+                productType = string(data.get(0));
+                String rawDppHash = bytes32(data.get(1));
+                String rawDppCid = string(data.get(2));
+                if (!ZERO_BYTES32.equals(rawDppHash) && !rawDppCid.isBlank()) {
+                    dppMetadataHash = rawDppHash;
+                    dppIpfsCid = rawDppCid;
+                }
+            }
+            case "BatchComponentLinked" -> componentBatchId = bytes32(indexed.get(1));
+            case "BatchRecalled" -> {
+                recallReasonHash = bytes32(data.get(0));
+                recallReasonCid = string(data.get(1));
+            }
+            case "StageCompleted" -> {
+                stageId = ((Uint32) data.get(0)).getValue().intValueExact();
+                station = address(indexed.get(1));
                 String decodedQaOperator = address(data.get(1));
                 qaOperator = ZERO_ADDRESS.equals(decodedQaOperator) ? null : decodedQaOperator;
-                reportHashIndex = 2;
-                cidIndex = 3;
-            } else {
-                reportHashIndex = 1;
-                cidIndex = 2;
+                reportHash = bytes32(data.get(2));
+                cid = string(data.get(3));
             }
-            reportHash = bytes32(data.get(reportHashIndex));
-            cid = string(data.get(cidIndex));
+            case "StageRejected", "TransitCheckpointRecorded" -> {
+                stageId = ((Uint32) data.get(0)).getValue().intValueExact();
+                station = address(indexed.get(1));
+                reportHash = bytes32(data.get(1));
+                cid = string(data.get(2));
+            }
+            default -> throw new IOException("unsupported event type: " + eventType);
         }
 
         Map<String, Object> payload = new HashMap<>();
@@ -317,10 +387,17 @@ public class ChainEventIndexer {
         payload.put("qaOperator", qaOperator);
         payload.put("reportHash", reportHash);
         payload.put("cid", cid);
-        ChainEvent partial = new ChainEvent(
+        payload.put("productType", productType);
+        payload.put("dppMetadataHash", dppMetadataHash);
+        payload.put("dppIpfsCid", dppIpfsCid);
+        payload.put("componentBatchId", componentBatchId);
+        payload.put("recallReasonHash", recallReasonHash);
+        payload.put("recallReasonCid", recallReasonCid);
+        return new ChainEvent(
                 eventType,
                 log.getBlockNumber().longValueExact(),
                 log.getBlockHash().toLowerCase(Locale.ROOT),
+                blockTimestamp,
                 log.getTransactionIndex().longValueExact(),
                 log.getLogIndex().longValueExact(),
                 log.getTransactionHash().toLowerCase(Locale.ROOT),
@@ -331,8 +408,13 @@ public class ChainEventIndexer {
                 qaOperator,
                 reportHash,
                 cid,
+                productType,
+                dppMetadataHash,
+                dppIpfsCid,
+                componentBatchId,
+                recallReasonHash,
+                recallReasonCid,
                 objectMapper.writeValueAsString(payload));
-        return partial;
     }
 
     private static String bytes32(Type value) {
@@ -345,5 +427,8 @@ public class ChainEventIndexer {
 
     private static String string(Type value) {
         return ((Utf8String) value).getValue();
+    }
+
+    private record BlockHeader(long number, String hash, long timestamp) {
     }
 }

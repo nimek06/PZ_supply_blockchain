@@ -1,0 +1,23 @@
+scenarioVersion: 1
+name: ebike-resume-after-rejected
+description: >-
+  Wznowienie po odrzuceniu tego samego etapu. Etap 0 zgłoszony z qaPassed=false
+  zgodnym z profilem kończy się `202` i `StageRejected` (partia się nie przesuwa),
+  po czym stacja zgłasza NOWY raport etapu 0 (`action: resume`, nowy timestamp i
+  podpis) - reguła zastępowania (docs/rules/corrections.md) pozwala na to od razu,
+  bo odrzucenie nie kończy etapu. Stary podpis nie jest edytowany. Wymaga backendu
+  z regułą zastępowania (W6-06), workera/relayera i indexera.
+batchNumber: B-2026-0001
+station:
+  reference: ST-001
+seed: 20261207
+steps:
+  - stageId: 0
+    forceQaFail: true
+    expect:
+      httpStatus: 202
+  - stageId: 0
+    action: resume
+    expect:
+      httpStatus: 202
+      nextStage: 1

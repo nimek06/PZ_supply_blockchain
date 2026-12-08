@@ -1,0 +1,36 @@
+scenarioVersion: 1
+name: ebike-two-keys
+description: >-
+  Pełna partia 0..3 z bramką kontroli (etap 2). Etapy 0 i 1 podpisuje stacja;
+  etap 2 (kontrola) po przyjęciu zgłoszenia wymaga zatwierdzenia operatora zmiany
+  (`StageApproval` innym kluczem niż stacja) - krok `approve`. Bez approval
+  polecenie czeka w WAITING_FOR_QA i partia się nie przesuwa. Po approval worker
+  wysyła `completeStage` z dwoma podpisami, indexer potwierdza, a partia przechodzi
+  do etapu 3. Wymaga backendu z approve (W6-04/W6-05), workera/relayera i indexera.
+  Numer partii nadaje backend - podaj go przez `--batch-number` (albo skorzystaj z
+  `scripts/run-two-keys.sh`). Klucze operatora QA: `--qa-key`/`--qa-key-alt`.
+batchNumber: B-2026-0001
+station:
+  reference: ST-001
+seed: 20261207
+steps:
+  - stageId: 0
+    expect:
+      httpStatus: 202
+      nextStage: 1
+  - stageId: 1
+    expect:
+      httpStatus: 202
+      nextStage: 2
+  - stageId: 2
+    approve:
+      - operator: primary
+        expect:
+          httpStatus: 200
+    expect:
+      httpStatus: 202
+      nextStage: 3
+  - stageId: 3
+    expect:
+      httpStatus: 202
+      completed: true

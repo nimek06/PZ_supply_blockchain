@@ -49,9 +49,13 @@ Stacja musi zostać osobno zarejestrowana w rejestrze on-chain przez administrat
 (`registerStation`: `stageMask`, `expiresAt`; `STATION_ROLE` nie istnieje).
 Certyfikat wiąże stationId z adresem; backend weryfikuje jego wystawcę,
 ważność, odwołanie i zgodność z rejestrem. Samo utworzenie klucza nie tworzy zaufanego certyfikatu.
-Symulator nie posiada klucza operatora zmiany: test pełnej kontroli potrzebuje
-drugiego konta/portfela, z innym adresem niż stacja raportu
-(podpis `StageApproval` składa operator, nie symulator).
+Symulator jest domyślnie **stacją**. Na potrzeby scenariuszy i odbioru kontroli
+potrafi też **zagrać operatora zmiany** osobnym kluczem (`--qa-key`/`--qa-key-alt`,
+komenda `approve`): podpis `StageApproval` składa wtedy inne konto niż stacja
+raportu (wymóg różnych adresów). Klucza QA nie używaj jako klucza stacji ani nie
+trzymaj w repozytorium; testy pełnej kontroli i tak potrzebują dwóch niezależnych
+kont (Anvil #1 = stacja, Anvil #2 = QA). Operator nie płaci gazu - transakcję
+`completeStage` z dwoma podpisami wysyła relayer.
 Raport z `qa_passed=false` kończy się `outcome=REJECTED` (`202`), nie `422`.
 Numer partii to `B-RRRR-NNNN` nadawany przez backend.
 

@@ -14,9 +14,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 import pl.pz.supplyblockchain.application.ports.BatchProjection;
 import pl.pz.supplyblockchain.application.ports.BatchProjectionRepository;
 import pl.pz.supplyblockchain.application.ports.BlockAnchor;
@@ -25,12 +22,16 @@ import pl.pz.supplyblockchain.application.ports.ChainEventStore;
 import pl.pz.supplyblockchain.application.ports.IndexerCheckpoint;
 import pl.pz.supplyblockchain.config.ChainIndexerProperties;
 import pl.pz.supplyblockchain.domain.DeploymentId;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @Repository
 public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepository {
 
     private static final Logger LOG = LoggerFactory.getLogger(JdbcChainEventStore.class);
     private static final String STREAM = "chain-events";
+    private static final String ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -53,13 +54,14 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
     public Optional<IndexerCheckpoint> findCheckpoint(DeploymentId deploymentId) {
         List<IndexerCheckpoint> rows = jdbcTemplate.query(
                 """
-                SELECT scanned_block_number, scanned_block_hash, updated_at
+                SELECT scanned_block_number, scanned_block_hash, scanned_block_timestamp, updated_at
                   FROM indexer_checkpoints
                  WHERE chain_id = ? AND contract_address = ? AND stream = ?
                 """,
                 (rs, rowNum) -> new IndexerCheckpoint(
                         rs.getLong("scanned_block_number"),
                         rs.getString("scanned_block_hash"),
+                        rs.getLong("scanned_block_timestamp"),
                         rs.getTimestamp("updated_at").toInstant()),
                 deploymentId.chainId(),
                 deploymentId.contractAddress(),
@@ -86,7 +88,7 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
 
     @Override
     @Transactional
-    public void rewind(DeploymentId deploymentId, long blockNumber, String blockHash) {
+    public void rewind(DeploymentId deploymentId, long blockNumber, String blockHash, long blockTimestamp) {
         Instant now = clock.instant();
         jdbcTemplate.update(
                 """
@@ -124,6 +126,10 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
                 blockNumber);
 
         jdbcTemplate.update(
+                "DELETE FROM batch_components WHERE chain_id = ? AND contract_address = ?",
+                deploymentId.chainId(),
+                deploymentId.contractAddress());
+        jdbcTemplate.update(
                 "DELETE FROM batch_projections WHERE chain_id = ? AND contract_address = ?",
                 deploymentId.chainId(),
                 deploymentId.contractAddress());
@@ -131,12 +137,12 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
                 "DELETE FROM stage_projections WHERE chain_id = ? AND contract_address = ?",
                 deploymentId.chainId(),
                 deploymentId.contractAddress());
-        // Pozycja (blok, hash, tx, log) pochodzi z kolumn, a nie z payloadu: indexer zapisuje
-        // w payloadzie tylko pola zdarzenia, więc odtworzenie z samego JSON-a gubiło hash bloku.
+
+        // Pozycja i czas bloku pochodzą z kolumn chain_events, nie z payloadu JSON.
         List<ChainEvent> canonicalEvents = jdbcTemplate.query(
                 """
-                SELECT event_type, block_number, block_hash, transaction_index, log_index,
-                       transaction_hash, batch_id, payload::text AS payload
+                SELECT event_type, block_number, block_hash, block_timestamp, transaction_index,
+                       log_index, transaction_hash, batch_id, payload::text AS payload
                   FROM chain_events
                  WHERE chain_id = ? AND contract_address = ? AND canonical
                  ORDER BY block_number, transaction_index, log_index
@@ -146,6 +152,14 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
                 deploymentId.contractAddress());
         for (ChainEvent event : canonicalEvents) {
             updateProjection(deploymentId, event);
+        }
+
+        long resolvedBlockTimestamp = blockTimestamp;
+        if (resolvedBlockTimestamp == 0L && !canonicalEvents.isEmpty()) {
+            ChainEvent lastCanonical = canonicalEvents.getLast();
+            if (lastCanonical.blockNumber() == blockNumber) {
+                resolvedBlockTimestamp = lastCanonical.blockTimestamp();
+            }
         }
 
         jdbcTemplate.update(
@@ -158,19 +172,22 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
                 blockNumber);
         jdbcTemplate.update(
                 """
-                INSERT INTO indexer_checkpoints
-                    (chain_id, contract_address, stream, scanned_block_number, scanned_block_hash, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO indexer_checkpoints (
+                    chain_id, contract_address, stream, scanned_block_number,
+                    scanned_block_hash, scanned_block_timestamp, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (chain_id, contract_address, stream) DO UPDATE
                     SET scanned_block_number = EXCLUDED.scanned_block_number,
                         scanned_block_hash = EXCLUDED.scanned_block_hash,
+                        scanned_block_timestamp = EXCLUDED.scanned_block_timestamp,
                         updated_at = EXCLUDED.updated_at
                 """,
                 deploymentId.chainId(),
                 deploymentId.contractAddress(),
                 STREAM,
                 blockNumber,
-                blockHash,
+                blockHash.toLowerCase(Locale.ROOT),
+                resolvedBlockTimestamp,
                 Timestamp.from(now));
         jdbcTemplate.update(
                 """
@@ -182,7 +199,7 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
                 deploymentId.chainId(),
                 deploymentId.contractAddress(),
                 blockNumber,
-                blockHash);
+                blockHash.toLowerCase(Locale.ROOT));
     }
 
     @Override
@@ -192,6 +209,7 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
             List<ChainEvent> events,
             long scannedBlockNumber,
             String scannedBlockHash,
+            long scannedBlockTimestamp,
             List<BlockAnchor> anchors) {
         for (ChainEvent event : events) {
             UUID commandId = correlateCommand(deploymentId, event);
@@ -199,11 +217,15 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
                     """
                     INSERT INTO chain_events (
                         chain_id, contract_address, block_hash, log_index, block_number,
-                        transaction_index, transaction_hash, event_type, batch_id, command_id,
-                        payload, canonical)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSONB), TRUE)
+                        block_timestamp, transaction_index, transaction_hash, event_type,
+                        batch_id, command_id, payload, canonical)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSONB), TRUE)
                     ON CONFLICT (chain_id, contract_address, block_hash, log_index) DO UPDATE
-                        SET event_type = EXCLUDED.event_type,
+                        SET block_number = EXCLUDED.block_number,
+                            block_timestamp = EXCLUDED.block_timestamp,
+                            transaction_index = EXCLUDED.transaction_index,
+                            transaction_hash = EXCLUDED.transaction_hash,
+                            event_type = EXCLUDED.event_type,
                             batch_id = EXCLUDED.batch_id,
                             command_id = EXCLUDED.command_id,
                             payload = EXCLUDED.payload,
@@ -211,13 +233,14 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
                     """,
                     deploymentId.chainId(),
                     deploymentId.contractAddress(),
-                    event.blockHash(),
+                    event.blockHash().toLowerCase(Locale.ROOT),
                     event.logIndex(),
                     event.blockNumber(),
+                    event.blockTimestamp(),
                     event.transactionIndex(),
                     event.transactionHash().toLowerCase(Locale.ROOT),
                     event.eventType(),
-                    event.batchId(),
+                    event.batchId().toLowerCase(Locale.ROOT),
                     commandId,
                     event.payloadJson());
             updateCommandStatus(commandId, event);
@@ -227,19 +250,22 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
         Instant now = clock.instant();
         jdbcTemplate.update(
                 """
-                INSERT INTO indexer_checkpoints
-                    (chain_id, contract_address, stream, scanned_block_number, scanned_block_hash, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO indexer_checkpoints (
+                    chain_id, contract_address, stream, scanned_block_number,
+                    scanned_block_hash, scanned_block_timestamp, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (chain_id, contract_address, stream) DO UPDATE
                     SET scanned_block_number = EXCLUDED.scanned_block_number,
                         scanned_block_hash = EXCLUDED.scanned_block_hash,
+                        scanned_block_timestamp = EXCLUDED.scanned_block_timestamp,
                         updated_at = EXCLUDED.updated_at
                 """,
                 deploymentId.chainId(),
                 deploymentId.contractAddress(),
                 STREAM,
                 scannedBlockNumber,
-                scannedBlockHash,
+                scannedBlockHash.toLowerCase(Locale.ROOT),
+                scannedBlockTimestamp,
                 Timestamp.from(now));
         for (BlockAnchor anchor : anchors) {
             jdbcTemplate.update(
@@ -252,7 +278,7 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
                     deploymentId.chainId(),
                     deploymentId.contractAddress(),
                     anchor.blockNumber(),
-                    anchor.blockHash());
+                    anchor.blockHash().toLowerCase(Locale.ROOT));
         }
         jdbcTemplate.update(
                 """
@@ -268,19 +294,13 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
     @Override
     @Transactional(readOnly = true)
     public Optional<BatchProjection> findByBatchId(DeploymentId deploymentId, String batchId) {
-        return findProjection(
-                deploymentId,
-                "p.batch_id = ?",
-                batchId);
+        return findProjection(deploymentId, "p.batch_id = ?", batchId);
     }
 
     @Override
     @Transactional(readOnly = true)
     public Optional<BatchProjection> findByBatchNumber(DeploymentId deploymentId, String batchNumber) {
-        return findProjection(
-                deploymentId,
-                "p.batch_number = ?",
-                batchNumber);
+        return findProjection(deploymentId, "p.batch_number = ?", batchNumber);
     }
 
     private Optional<BatchProjection> findProjection(
@@ -288,6 +308,19 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
         List<BatchProjection> rows = jdbcTemplate.query(
                 """
                 SELECT p.batch_id, p.batch_number, p.next_stage, p.completed,
+                       p.product_type, p.dpp_metadata_hash, p.dpp_ipfs_cid,
+                       p.recalled, p.recall_reason_hash, p.recall_reason_cid,
+                       p.recall_block_number, p.recall_block_timestamp, p.recall_tx_hash,
+                       (SELECT COUNT(*)
+                          FROM batch_components bc
+                         WHERE bc.chain_id = p.chain_id
+                           AND bc.contract_address = p.contract_address
+                           AND bc.parent_batch_id = p.batch_id) AS component_count,
+                       (SELECT COUNT(*)
+                          FROM batch_components bc
+                         WHERE bc.chain_id = p.chain_id
+                           AND bc.contract_address = p.contract_address
+                           AND bc.component_batch_id = p.batch_id) AS used_in_count,
                        COALESCE(c.scanned_block_number, 0) AS last_indexed_block,
                        c.updated_at
                   FROM batch_projections p
@@ -314,6 +347,17 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
                 rs.getString("batch_number"),
                 rs.getInt("next_stage"),
                 rs.getBoolean("completed"),
+                rs.getString("product_type"),
+                rs.getString("dpp_metadata_hash"),
+                rs.getString("dpp_ipfs_cid"),
+                rs.getInt("component_count"),
+                rs.getInt("used_in_count"),
+                rs.getBoolean("recalled"),
+                rs.getString("recall_reason_hash"),
+                rs.getString("recall_reason_cid"),
+                (Long) rs.getObject("recall_block_number"),
+                (Long) rs.getObject("recall_block_timestamp"),
+                rs.getString("recall_tx_hash"),
                 rs.getLong("last_indexed_block"),
                 stale);
     }
@@ -346,7 +390,10 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
             }
         }
         if (!candidates.isEmpty()) {
-            LOG.warn("chain event {} did not match command payload for tx {}", event.eventType(), event.transactionHash());
+            LOG.warn(
+                    "chain event {} did not match command payload for tx {}",
+                    event.eventType(),
+                    event.transactionHash());
         }
         return null;
     }
@@ -394,6 +441,8 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
     }
 
     private void updateProjection(DeploymentId deploymentId, ChainEvent event) {
+        String normalizedBatchId = event.batchId().toLowerCase(Locale.ROOT);
+        String normalizedBlockHash = event.blockHash().toLowerCase(Locale.ROOT);
         if ("BatchCreated".equals(event.eventType())) {
             jdbcTemplate.update(
                     """
@@ -408,68 +457,60 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
                     """,
                     deploymentId.chainId(),
                     deploymentId.contractAddress(),
-                    event.batchId(),
+                    normalizedBatchId,
                     event.batchNumber(),
                     event.blockNumber(),
-                    event.blockHash());
+                    normalizedBlockHash);
             return;
         }
-        String outcome = switch (event.eventType()) {
-            case "StageCompleted" -> "COMPLETED";
-            case "StageRejected" -> "REJECTED";
-            default -> null;
-        };
-        if (outcome != null) {
-            jdbcTemplate.update(
-                    """
-                    INSERT INTO stage_projections (
-                        chain_id, contract_address, batch_id, stage_id, report_hash, outcome,
-                        station_address, qa_operator, cid, transaction_hash, log_index,
-                        block_number, block_hash)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT (chain_id, contract_address, batch_id, stage_id, report_hash)
-                    DO UPDATE SET outcome = EXCLUDED.outcome,
-                                  station_address = EXCLUDED.station_address,
-                                  qa_operator = EXCLUDED.qa_operator,
-                                  cid = EXCLUDED.cid,
-                                  transaction_hash = EXCLUDED.transaction_hash,
-                                  log_index = EXCLUDED.log_index,
-                                  block_number = EXCLUDED.block_number,
-                                  block_hash = EXCLUDED.block_hash
-                    """,
-                    deploymentId.chainId(),
-                    deploymentId.contractAddress(),
-                    event.batchId(),
-                    event.stageId(),
-                    event.reportHash(),
-                    outcome,
-                    event.stationAddress(),
-                    event.qaOperator(),
-                    event.cid(),
-                    event.transactionHash(),
-                    event.logIndex(),
-                    event.blockNumber(),
-                    event.blockHash());
-        }
-        if ("StageCompleted".equals(event.eventType())) {
-            int nextStage = event.stageId() + 1;
+        if ("BatchMetadataSet".equals(event.eventType())) {
             jdbcTemplate.update(
                     """
                     UPDATE batch_projections
-                       SET next_stage = GREATEST(next_stage, ?),
-                           completed = GREATEST(next_stage, ?) >= 4,
+                       SET product_type = ?,
+                           dpp_metadata_hash = ?,
+                           dpp_ipfs_cid = ?,
                            last_event_block = ?,
                            last_event_hash = ?
                      WHERE chain_id = ? AND contract_address = ? AND batch_id = ?
                     """,
-                    nextStage,
-                    nextStage,
+                    event.productType(),
+                    event.dppMetadataHash() == null ? null : event.dppMetadataHash().toLowerCase(Locale.ROOT),
+                    event.dppIpfsCid(),
                     event.blockNumber(),
-                    event.blockHash(),
+                    normalizedBlockHash,
                     deploymentId.chainId(),
                     deploymentId.contractAddress(),
-                    event.batchId());
-        } else if ("StageRejected".equals(event.eventType())) {
+                    normalizedBatchId);
+            return;
+        }
+        if ("BatchComponentLinked".equals(event.eventType())) {
+            String normalizedComponentId = event.componentBatchId().toLowerCase(Locale.ROOT);
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO batch_components (
+                        chain_id, contract_address, parent_batch_id, component_batch_id,
+                        block_number, block_timestamp, transaction_index, log_index,
+                        transaction_hash, block_hash)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (chain_id, contract_address, parent_batch_id, component_batch_id) DO UPDATE
+                        SET block_number = EXCLUDED.block_number,
+                            block_timestamp = EXCLUDED.block_timestamp,
+                            transaction_index = EXCLUDED.transaction_index,
+                            log_index = EXCLUDED.log_index,
+                            transaction_hash = EXCLUDED.transaction_hash,
+                            block_hash = EXCLUDED.block_hash
+                    """,
+                    deploymentId.chainId(),
+                    deploymentId.contractAddress(),
+                    normalizedBatchId,
+                    normalizedComponentId,
+                    event.blockNumber(),
+                    event.blockTimestamp(),
+                    event.transactionIndex(),
+                    event.logIndex(),
+                    event.transactionHash().toLowerCase(Locale.ROOT),
+                    normalizedBlockHash);
             jdbcTemplate.update(
                     """
                     UPDATE batch_projections
@@ -477,10 +518,118 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
                      WHERE chain_id = ? AND contract_address = ? AND batch_id = ?
                     """,
                     event.blockNumber(),
-                    event.blockHash(),
+                    normalizedBlockHash,
                     deploymentId.chainId(),
                     deploymentId.contractAddress(),
-                    event.batchId());
+                    normalizedBatchId);
+            return;
+        }
+        if ("BatchRecalled".equals(event.eventType())) {
+            jdbcTemplate.update(
+                    """
+                    UPDATE batch_projections
+                       SET recalled = TRUE,
+                           recall_reason_hash = ?,
+                           recall_reason_cid = ?,
+                           recall_block_number = ?,
+                           recall_block_timestamp = ?,
+                           recall_tx_hash = ?,
+                           last_event_block = ?,
+                           last_event_hash = ?
+                     WHERE chain_id = ? AND contract_address = ? AND batch_id = ?
+                    """,
+                    event.recallReasonHash().toLowerCase(Locale.ROOT),
+                    event.recallReasonCid(),
+                    event.blockNumber(),
+                    event.blockTimestamp(),
+                    event.transactionHash().toLowerCase(Locale.ROOT),
+                    event.blockNumber(),
+                    normalizedBlockHash,
+                    deploymentId.chainId(),
+                    deploymentId.contractAddress(),
+                    normalizedBatchId);
+            return;
+        }
+        String outcome = switch (event.eventType()) {
+            case "StageCompleted" -> "COMPLETED";
+            case "StageRejected" -> "REJECTED";
+            case "TransitCheckpointRecorded" -> "IN_TRANSIT";
+            default -> null;
+        };
+        if (outcome != null) {
+            String normalizedQaOperator = null;
+            if ("COMPLETED".equals(outcome)
+                    && event.qaOperator() != null
+                    && !ZERO_ADDRESS.equalsIgnoreCase(event.qaOperator())) {
+                normalizedQaOperator = event.qaOperator().toLowerCase(Locale.ROOT);
+            }
+            jdbcTemplate.update(
+                    """
+                    INSERT INTO stage_projections (
+                        chain_id, contract_address, batch_id, stage_id, report_hash, outcome,
+                        station_address, qa_operator, cid, transaction_hash, transaction_index,
+                        log_index, block_number, block_timestamp, block_hash)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (chain_id, contract_address, block_hash, log_index)
+                    DO UPDATE SET batch_id = EXCLUDED.batch_id,
+                                  stage_id = EXCLUDED.stage_id,
+                                  report_hash = EXCLUDED.report_hash,
+                                  outcome = EXCLUDED.outcome,
+                                  station_address = EXCLUDED.station_address,
+                                  qa_operator = EXCLUDED.qa_operator,
+                                  cid = EXCLUDED.cid,
+                                  transaction_hash = EXCLUDED.transaction_hash,
+                                  transaction_index = EXCLUDED.transaction_index,
+                                  block_number = EXCLUDED.block_number,
+                                  block_timestamp = EXCLUDED.block_timestamp
+                    """,
+                    deploymentId.chainId(),
+                    deploymentId.contractAddress(),
+                    normalizedBatchId,
+                    event.stageId(),
+                    event.reportHash().toLowerCase(Locale.ROOT),
+                    outcome,
+                    event.stationAddress().toLowerCase(Locale.ROOT),
+                    normalizedQaOperator,
+                    event.cid(),
+                    event.transactionHash().toLowerCase(Locale.ROOT),
+                    event.transactionIndex(),
+                    event.logIndex(),
+                    event.blockNumber(),
+                    event.blockTimestamp(),
+                    normalizedBlockHash);
+        }
+        if ("StageCompleted".equals(event.eventType())) {
+            int nextStage = event.stageId() + 1;
+            jdbcTemplate.update(
+                    """
+                    UPDATE batch_projections
+                       SET next_stage = GREATEST(next_stage, ?),
+                           completed = GREATEST(next_stage, ?) >= 5,
+                           last_event_block = ?,
+                           last_event_hash = ?
+                     WHERE chain_id = ? AND contract_address = ? AND batch_id = ?
+                    """,
+                    nextStage,
+                    nextStage,
+                    event.blockNumber(),
+                    normalizedBlockHash,
+                    deploymentId.chainId(),
+                    deploymentId.contractAddress(),
+                    normalizedBatchId);
+        } else if ("StageRejected".equals(event.eventType())
+                || "TransitCheckpointRecorded".equals(event.eventType())) {
+            jdbcTemplate.update(
+                    """
+                    UPDATE batch_projections
+                       SET last_event_block = ?, last_event_hash = ?
+                     WHERE chain_id = ? AND contract_address = ? AND batch_id = ?
+                    """,
+                    event.blockNumber(),
+                    normalizedBlockHash,
+                    deploymentId.chainId(),
+                    deploymentId.contractAddress(),
+                    normalizedBatchId);
         }
     }
 
@@ -497,6 +646,7 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
                 rs.getString("event_type"),
                 rs.getLong("block_number"),
                 rs.getString("block_hash"),
+                rs.getLong("block_timestamp"),
                 rs.getLong("transaction_index"),
                 rs.getLong("log_index"),
                 rs.getString("transaction_hash"),
@@ -507,6 +657,12 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
                 text(fields, "qaOperator"),
                 text(fields, "reportHash"),
                 text(fields, "cid"),
+                text(fields, "productType"),
+                text(fields, "dppMetadataHash"),
+                text(fields, "dppIpfsCid"),
+                text(fields, "componentBatchId"),
+                text(fields, "recallReasonHash"),
+                text(fields, "recallReasonCid"),
                 payload);
     }
 

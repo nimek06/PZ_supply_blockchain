@@ -12,6 +12,7 @@ function at(stageId: number, logIndex: number): HistoryEntry {
     station: '0x',
     txHash: '0xaa',
     blockNumber: logIndex,
+    blockTimestamp: 1_800_000_000 + logIndex * 12,
     logIndex,
     confirmations: 1,
     confirmed: true,

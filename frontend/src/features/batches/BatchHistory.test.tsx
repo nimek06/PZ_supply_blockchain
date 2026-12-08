@@ -27,6 +27,7 @@ function entry(stageId: number, fields: Partial<HistoryEntry> = {}): HistoryEntr
     qaOperator: null,
     txHash: `0x${'e'.repeat(63)}${stageId}`,
     blockNumber: 7 + stageId,
+    blockTimestamp: 1_800_000_000 + (7 + stageId) * 12,
     txIndex: 0,
     logIndex: 1,
     confirmations: 1,
