@@ -1,47 +1,39 @@
 # Adam — tydzień 8
 
-**Cel:** rozszerzenie kontraktu `SupplyChain.sol`, ABI, migracji `V10`, indexera i paginowanego publicznego API o etap 4 (`DELIVERY`), transport międzyfabryczny (`IN_TRANSIT`) oraz on-chain wielopoziomowe powiązania **dowolnej liczby części/komponentów** (`componentBatchIds` + przyrostowe `linkBatchComponents`, np. e-bike → bateria → śrubki).
+**Cel:** migracja `V10`, indexer `DEC-18` (transport, komponenty, EU DPP, recall), paginowane publiczne API genealogii oraz **Instant Recall / Impact Analysis** (`WITH RECURSIVE` w PostgreSQL).
 **Status:** plan, nie raport wykonania.
 Plan nadrzędny: [tydzień 8](../week8-plan.md), sekcja P8.1.
-Wejście: [Twój tydzień 7](../../week7/plans/adam-plan.md) i [DEC-18](../../../../decisions/decisions.md).
+Wejście: [Twój tydzień 7](../../week7/plans/adam-plan.md) (gotowe ABI z `W7-02`) i [DEC-18](../../../../decisions/decisions.md).
 Zakres: [wariant 1 / DEC-17](../../../../decisions/local-blockchain-scope.md).
 
 ## Zadania
 
-- [ ] W8-01 [Plan:8.2] T034: rozszerzyć `contracts/src/SupplyChain.sol`, `contracts/test/SupplyChain.t.sol` i `contracts/script/deploy-local.sh`: `STAGE_COUNT = 5` (etap 4 `DELIVERY`, `stageMask = 31`), uniwersalne checkpointy transportu (`IN_TRANSIT` → `TransitCheckpointRecorded`, dozwolone dla każdej nieukończonej partii — między fabrykami między etapami produkcji oraz na etapie 4 bez zamknięcia partii; finalne `DELIVERED` na etapie 4 → `StageCompleted`, `completed = true`), elastyczny kod `productType` (`^[A-Z0-9_-]{2,32}$`) oraz on-chain powiązania **dowolnej liczby komponentów** (`componentBatchIds` w `createBatch` + przyrostowe `linkBatchComponents(batchId, componentBatchIds)` dla `!completed`, limit paczki na 1 tx np. ≤ 50 dla bezpieczeństwa gazu, bez twardego limitu łącznego; `BatchComponentLinked`, walidacja istnienia komponentu, brak pętli na siebie i duplikatów). Wyeksportować nowe `shared/abi/SupplyChain.abi.json` i zaktualizować testy Foundry (w tym fuzz/invariant i wielopaczkowe dopinanie części).
-- [ ] W8-02 [Plan:8.2] T034/T024: dodać migrację `V10` (uzgodnioną z Mikołajem) i rozszerzyć `ChainEventIndexer`, `JdbcChainEventStore`, `JdbcBatchHistoryRepository`: indeksowanie `TransitCheckpointRecorded`, `BatchComponentLinked` i `productType`, tabela `batch_components` (DAG wiele-do-wielu) oraz `stage_projections` (`stage_id` `0..4`, `outcome = IN_TRANSIT | COMPLETED | REJECTED`), a także pełny atomowy `rewind` po reorgu.
-- [ ] W8-03 [Plan:8.2] T034/T024: rozszerzyć publiczne `GET /api/v1/batches/{batchId}`, `GET /api/v1/batch-numbers/{batchNumber}` i `GET /api/v1/batches/{batchId}/history` o `productType`, liczniki (`componentCount`, `usedInCount`) oraz checkpointy `IN_TRANSIT`/`DELIVERY` z `blockTimestamp`, a także dodać **paginowane** endpointy `GET /api/v1/batches/{batchId}/components` i `GET /api/v1/batches/{batchId}/used-in` (z opcjonalnym filtrem `productType`); testy jednostkowe i `*IT` (prywatność, kolejność przystanków, paginacja wielu części, reorg).
+- [ ] W8-01 [Plan:8.2] T034/T024: dodać migrację `V10` (uzgodnioną z Mikołajem) oraz rozszerzyć `ChainEventIndexer`, `JdbcChainEventStore` i `JdbcBatchHistoryRepository`: indeksowanie `TransitCheckpointRecorded`, `BatchComponentLinked`, `BatchRecalled`, `productType` i `dppMetadataHash`/`dppIpfsCid`; tabele `batch_components` (DAG wiele-do-wielu), `batch_recalls` oraz `stage_projections` (`stage_id 0..4`, `IN_TRANSIT | COMPLETED | REJECTED`); pełny atomowy `rewind` po reorgu.
+- [ ] W8-02 [Plan:8.2] T034/T024: rozszerzyć publiczne `GET /api/v1/batches/{batchId}`, `/batch-numbers/{batchNumber}` i `/history` o `productType`, `dppMetadataHash`/`dppIpfsCid`, liczniki (`componentCount`, `usedInCount`), status `recalled` i checkpointy `IN_TRANSIT`/`DELIVERY`; dodać **paginowane** `GET /api/v1/batches/{batchId}/components` i `/used-in` (z filtrem `productType`).
+- [ ] W8-03 [Plan:8.2] T034: zaimplementować **Instant Recall / Impact Analysis API** (`GET /api/v1/batches/{batchId}/recall-status` i `GET /api/v1/batches/{batchId}/impact`): rekurencyjne zapytanie SQL (`WITH RECURSIVE` po `batch_components`) wyznaczające propagację akcji serwisowej w górę drzewa (`Ogniwa → Bateria → E-Bike`) wraz z ostatnim przystankiem dostawy; testy jednostkowe i `*IT` (reorg, paginacja, prywatność).
 
 ## Plan dni
 
 | Dzień | Co robisz | Wynik |
 |---|---|---|
-| Poniedziałek | W8-01: projekt kontraktu (etap 4 + komponenty) z Mikołajem | uzgodnione sygnatury i zdarzenia |
-| Wtorek | W8-01: implementacja Solidity, testy Foundry, eksport ABI i `deploy-local.sh` | nowe ABI dla całego zespołu |
-| Środa | W8-02: migracja `V10`, indexer i `rewind` dla checkpointów/komponentów | atomowe projekcje w PostgreSQL |
-| Czwartek | W8-03: paginowane API `/components`, `/used-in`, historia dostawy i testy | kontrakt gotowy dla GUI Kuby |
-| Piątek | przegląd workera Mikołaja, odbiór z Robertem i Kubą | pełna ścieżka e-bike → bateria → śrubki |
+| Poniedziałek | W8-01: migracja `V10` (z Mikołajem) i indeksowanie nowych zdarzeń | projekcje `DEC-18` w PostgreSQL |
+| Wtorek | W8-01: atomowy `rewind` po reorgu (checkpointy, komponenty, recalle) | pełna odporność indexera |
+| Środa | W8-02: paginowane API `/components`, `/used-in` i pola EU DPP | kontrakt gotowy dla GUI Kuby |
+| Czwartek | W8-03: Instant Recall SQL (`WITH RECURSIVE`) i testy `*IT` | gotowy silnik akcji serwisowej |
+| Piątek | przegląd workera Mikołaja, odbiór z Robertem i Kubą | działająca genealogia + Recall |
 
 ## Pliki i granice odpowiedzialności
 
-`contracts/src/SupplyChain.sol`, `contracts/test/`, `contracts/script/deploy-local.sh`,
-`shared/abi/SupplyChain.abi.json`, `backend/src/main/resources/db/migration/V10__*.sql`,
-`ChainEventIndexer.java`, `infrastructure/persistence/`, `BatchQueryService.java`,
-`BatchController.java` oraz testy indexera/API.
-Zmianę ABI ogłosić zespołowi natychmiast po eksporcie; migrację `V10` uzgodnić
-z Mikołajem (nie zmieniać `V1`–`V9`). Nie pisz workera ani UI.
+`backend/src/main/resources/db/migration/V10__*.sql`, `ChainEventIndexer.java`,
+`infrastructure/persistence/`, `BatchQueryService.java`, `BatchController.java`
+oraz testy indexera/API. Nie zmieniać `V1`–`V9`; nie pisać workera ani UI.
 
 ## Zależności i odbiór
 
-W8-01 odblokowuje cały tydzień 8 (Mikołaja W8-05/W8-06 i Roberta W8-11); W8-03
-odblokowuje Kubę (W8-08/W8-09). Przegląd: Mikołaj dla kontraktu/Javy/SQL, Robert
-dla deployu i reorgu.
+Bazuje na nowym ABI z `W7-02` i OpenAPI z `W7-06`; W8-01 (`V10`) odblokowuje Mikołaja
+(`W8-04..W8-06`), a W8-02/W8-03 odblokowują integrację GUI Kuby (`W8-08`/`W8-09`).
+Odbiór: paginacja komponentów, propagacja `RECALLED` w górę drzewa i atomowy `rewind`
+przechodzą testy `*IT` bez wycieku danych prywatnych.
+Wymagania: REQ-001/002/008/010/012.
 
-Odbiór: `forge fmt --check` i `forge test -vv` zielone, wielokrotne przystanki
-`IN_TRANSIT` i końcowe `DELIVERED` zapisują się w kolejności z `blockTimestamp`,
-powiązanie e-bike → bateria działa w API bez wycieku danych prywatnych, a `rewind`
-cofa cofnięty checkpoint.
-Kontrole według [testing](../../../../guides/testing.md).
-Wymagania: REQ-001/002/004/005/008/010/012/013; mapowanie w planie wspólnym.
-
-**Poza zakresem:** demo kontraktu Amoy (`T029` w tygodniu 9), worker i UI.
+**Poza zakresem:** demo Amoy (`T029` w tygodniu 9), worker i UI.

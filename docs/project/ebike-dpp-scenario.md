@@ -115,6 +115,8 @@ jak i dla **przystanków etapu 4 `DELIVERY`** (`IN_TRANSIT` × N → finalne `DE
     "checkpointType": "PORT_ARRIVAL",
     "location": "Port of Rotterdam, Terminal Maasvlakte II",
     "countryCode": "NL",
+    "lat": 51.949,
+    "lng": 4.025,
     "carrier": "Maersk Line",
     "shipmentRef": "MSKU-2026-88421",
     "sealIntact": true,
@@ -279,6 +281,8 @@ Ten sam przepływ można uruchomić **jedną komendą** skryptem symulatora
    - breadcrumbs: `E-Bike B-2026-0006 › Bateria B-2026-0005 › Śrubki B-2026-0001`,
    - pełna historia produkcji i dostawy śrubek,
    - w sekcji **„Użyta w partiach”** widać jednocześnie `B-2026-0005` (Bateria) oraz `B-2026-0006` (E-Bike).
+6. **Pokaz Instant Recall (akcja serwisowa):** uruchamiamy `demo-recall-and-tamper.sh` (lub klikamy „Ogłoś akcję serwisową” w panelu QA) na ogniwach `B-2026-0002`. System natychmiast wyznacza w górę drzewa dotknięte partie (`Ogniwa → Bateria B-2026-0005 → E-Bike B-2026-0006`), a po odświeżeniu paszportu e-bike'a na samej górze pojawia się czerwony alert z bezpośrednim linkiem do wadliwych ogniw.
+7. **Pokaz Live Tamper Demo (odporność na fałszerstwo):** skrypt podmienia jedną wartość w raporcie/EU DPP, a przeglądarka natychmiast wyświetla alarm **`HASH MISMATCH`** z porównaniem hashu z blockchaina vs hashu obliczonego z podmienionego pliku.
 
 ---
 
