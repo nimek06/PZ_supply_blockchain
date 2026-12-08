@@ -18,14 +18,17 @@ from supply_chain_simulator.client import (
     DEFAULT_MAX_BACKOFF_SECONDS,
     DEFAULT_BACKOFF_SECONDS,
     ApiError,
+    QaApprovalRequest,
     SimulatorApiClient,
     StageSubmission,
     SubmissionError,
+    build_qa_approval,
     build_stage_submission,
 )
 from supply_chain_simulator.models import Report
 from supply_chain_simulator.vector import (
     ANVIL_ADDRESS_2,
+    VECTOR_CONTRACT,
     VECTOR_DEADLINE,
     load_certificate_fixture,
     signed_stage_approval,
@@ -585,3 +588,143 @@ def test_build_stage_submission_rejects_certificate_of_other_station() -> None:
 
     with pytest.raises(SubmissionError, match="innej stacji"):
         build_stage_submission(report, other_station, deadline=VECTOR_DEADLINE, signed=signed)
+
+
+# --- approval operatora zmiany (dwa klucze, W6-10) -----------------------------
+
+
+def qa_approval() -> QaApprovalRequest:
+    """Approval operatora QA zbudowany z wektora (Anvil #2)."""
+    report = vector_report()
+    signed = signed_stage_approval(vector_domain(), report)
+    return build_qa_approval(
+        signed,
+        batch_id=report.batchId,
+        stage_id=report.stageId,
+        report_hash=report_hash(report),
+        approval_deadline=VECTOR_DEADLINE,
+    )
+
+
+def test_submit_qa_approval_posts_signature_and_deadline() -> None:
+    backend = FakeBackend(command_status("READY_TO_SUBMIT"))
+
+    with backend.client() as client:
+        status = client.submit_qa_approval(COMMAND_ID, qa_approval())
+
+    assert status.status == "READY_TO_SUBMIT"
+    request = backend.requests[0]
+    assert request.method == "POST"
+    assert str(request.url) == f"{BASE_URL}/api/v1/qa/candidates/{COMMAND_ID}/approval"
+    assert request.headers["Authorization"] == "Bearer test-token"
+    assert request.headers["Content-Type"] == "application/json"
+
+    body = json.loads(backend.bodies[0])
+    assert set(body) == {"approvalDeadline", "signature"}
+    assert body["approvalDeadline"] == VECTOR_DEADLINE
+    assert body["signature"] == signed_stage_approval(vector_domain(), vector_report()).signature
+
+
+def test_submit_qa_approval_requires_token() -> None:
+    backend = FakeBackend(command_status())
+    without_token = SimulatorApiClient(
+        BASE_URL, client=httpx.Client(transport=httpx.MockTransport(backend))
+    )
+
+    with pytest.raises(ValueError):
+        without_token.submit_qa_approval(COMMAND_ID, qa_approval())
+    assert backend.requests == []
+
+
+def test_submit_qa_approval_is_not_retried_on_403() -> None:
+    backend = FakeBackend(problem(403, "FORBIDDEN"))
+
+    with pytest.raises(ApiError) as excinfo:
+        backend.client().submit_qa_approval(COMMAND_ID, qa_approval())
+
+    assert excinfo.value.status == 403
+    assert excinfo.value.code == "FORBIDDEN"
+    assert len(backend.requests) == 1
+    assert backend.sleeps == []
+
+
+def test_submit_qa_approval_reports_conflict_code() -> None:
+    backend = FakeBackend(problem(409, "APPROVAL_CONFLICT"))
+
+    with pytest.raises(ApiError) as excinfo:
+        backend.client().submit_qa_approval(COMMAND_ID, qa_approval())
+
+    assert excinfo.value.status == 409
+    assert excinfo.value.code == "APPROVAL_CONFLICT"
+    assert len(backend.requests) == 1
+
+
+def test_build_qa_approval_rejects_stage_completion_signature() -> None:
+    report = vector_report()
+    signed = signed_station_completion(vector_domain(), report)
+
+    with pytest.raises(SubmissionError, match="StageApproval"):
+        build_qa_approval(
+            signed,
+            batch_id=report.batchId,
+            stage_id=report.stageId,
+            report_hash=report_hash(report),
+            approval_deadline=VECTOR_DEADLINE,
+        )
+
+
+def test_build_qa_approval_rejects_other_deadline() -> None:
+    report = vector_report()
+    signed = signed_stage_approval(vector_domain(), report)
+
+    with pytest.raises(SubmissionError, match="deadline"):
+        build_qa_approval(
+            signed,
+            batch_id=report.batchId,
+            stage_id=report.stageId,
+            report_hash=report_hash(report),
+            approval_deadline=VECTOR_DEADLINE + 60,
+        )
+
+
+def test_get_qa_candidate_reads_fields_and_path() -> None:
+    response = httpx.Response(
+        200,
+        json={
+            "commandId": COMMAND_ID,
+            "batchId": "0x" + "aa" * 32,
+            "batchNumber": "B-2026-0001",
+            "stageId": 2,
+            "station": ANVIL_ADDRESS_2,
+            "reportHash": "0x" + "bb" * 32,
+            "approvalDeadlineSuggested": 1_800_000_700,
+            "approvalState": "NONE",
+            "domain": {
+                "name": "SupplyChain",
+                "version": "1",
+                "chainId": 31337,
+                "verifyingContract": VECTOR_CONTRACT,
+            },
+            "nowePole": {"przyszle": True},
+        },
+    )
+    backend = FakeBackend(response)
+
+    with backend.client() as client:
+        candidate = client.get_qa_candidate(COMMAND_ID)
+
+    assert candidate.stageId == 2
+    assert candidate.approvalDeadlineSuggested == 1_800_000_700
+    assert candidate.domain is not None and candidate.domain.chainId == 31337
+    assert str(backend.requests[0].url) == f"{BASE_URL}/api/v1/qa/candidates/{COMMAND_ID}"
+
+
+def test_get_qa_candidate_requires_token() -> None:
+    backend = FakeBackend(httpx.Response(200, json={"commandId": COMMAND_ID}))
+    without_token = SimulatorApiClient(
+        BASE_URL, client=httpx.Client(transport=httpx.MockTransport(backend))
+    )
+
+    with pytest.raises(ValueError):
+        without_token.get_qa_candidate(COMMAND_ID)
+    assert backend.requests == []

@@ -2,15 +2,15 @@
 
 **Język:** Python 3.11+, kod z adnotacjami typów.
 
-Moduły pakietu (stan 2026-11-23 - gotowe: `__init__`, `__main__`, `cli`, `models`,
+Moduły pakietu (stan 2026-12-07 - gotowe: `__init__`, `__main__`, `cli`, `models`,
 `canonical`, `signing`, `vector`, `certificate`, `profiles`, `telemetry`, `scenario`,
-`config`, `chain`, `client`, `runner`):
+`config`, `chain`, `client`, `runner`, `approval`):
 | Plik | Zakres |
 |---|---|
 | `__init__.py` | pakiet, bez efektów ubocznych |
 | `__main__.py`, `cli.py` | argumenty, wybór trybu, exit codes |
 | `config.py` | walidacja adresów, sieci, backend URL i sekretów |
-| `identity.py` | klucz i certyfikat stacji, identyfikator poświadczenia |
+| `identity.py` | klucz i certyfikat stacji, klucz operatora QA, identyfikator poświadczenia |
 | `models.py` | ścisłe modele Pydantic raportu v1, struktur EIP-712 i certyfikatu |
 | `canonical.py` | kanonizacja JCS (RFC 8785) i Keccak-256; `reportHash` |
 | `signing.py` | typed data EIP-712 `StageCompletion` (bez nonce), `StageApproval`, `StationCertificate` i eth-account |
@@ -18,10 +18,11 @@ Moduły pakietu (stan 2026-11-23 - gotowe: `__init__`, `__main__`, `cli`, `model
 | `vector.py` | deterministyczna budowa `shared/fixtures/signature-vector.json` i `station-certificate.json` |
 | `profiles.py` | profile pomiarów 0..3 jako dane ze schematu (klucze, zakresy, `$ref`) |
 | `telemetry.py` | deterministyczne pomiary etapów 0..3; reguły `qaPassed`, tryb `force_qa_fail` |
-| `scenario.py` | modele scenariusza YAML (kolejne etapy, oczekiwania) i loader |
+| `scenario.py` | modele scenariusza YAML (akcje `submit`/`resume`, krok `approve`, oczekiwania) i loader |
 | `chain.py` | odczyt stanu z kontraktu przez `eth_call` (`getBatch`, `getStation`, DEC-10) |
-| `client.py` | HTTP: zgłoszenie etapu, status polecenia, login SIWE, tworzenie partii, publiczna projekcja partii |
-| `runner.py` | kolejność kroków, tryby: accept-only, oczekiwanie na `nextStage`, kroki negatywne |
+| `client.py` | HTTP: zgłoszenie etapu, status polecenia, login SIWE, tworzenie partii, publiczna projekcja partii, approval QA |
+| `runner.py` | kolejność kroków, tryby: accept-only, oczekiwanie na `nextStage`/`completed`, kroki negatywne, `approve` i `resume` |
+| `approval.py` | operator QA: login SIWE i podpis `StageApproval` + `POST .../approval` (dwa klucze) |
 
 Najpierw model i test podpisu, potem HTTP, na końcu pętla/scenariusze.
 Nie łącz całej aplikacji w jeden skrypt. Użyj API EIP-712 eth-account zgodnego
@@ -68,3 +69,13 @@ a na końcu woła ten scenariusz. Bez workera/relayera kroki kończą się na `2
 Żądanie przekazuje stationCertificateId poza raportem. Certyfikat i para
 kluczy są przypisane konkretnej stacji. Nie używaj jednego konta jako stacji
 i operatora zmiany zamykającego kontrolę. Podpis `StageApproval` powstaje osobno.
+
+Bramka kontroli (etap 2, tydzień 6): `approval.py` loguje operatora QA przez SIWE
+(`login_operator`) i podpisuje `StageApproval` osobnym kluczem (`QaOperator`).
+`client.py` dokłada `get_qa_candidate` i `submit_qa_approval`; `build_qa_approval`
+pilnuje, że podpisany `deadline` równa się `approvalDeadline`. W CLI klucz operatora
+podaje `--qa-key` (drugi operator: `--qa-key-alt`), a komenda `--approve-candidate
+<commandId>` zatwierdza konkretnego kandydata. Scenariusz opisuje to krokiem
+`approve` (lista podejść, `primary`/`secondary`) oraz `action: resume` dla ponowienia
+po `FAILED`/`REJECTED`. Klucz QA nigdy nie jest kluczem stacji i nigdy nie trafia do
+repozytorium; w testach to publiczne klucze deweloperskie Anvil #1 (stacja) i #2 (QA).

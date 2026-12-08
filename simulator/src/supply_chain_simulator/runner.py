@@ -14,8 +14,9 @@ Zasada z `corrections.md`: `qaPassed=false` zgodne z profilem to `202` i
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import Protocol
 
 from supply_chain_simulator.canonical import report_hash
 from supply_chain_simulator.chain import ChainReader
@@ -31,6 +32,7 @@ from supply_chain_simulator.identity import StationKeyFile
 from supply_chain_simulator.models import (
     Eip712Domain,
     Report,
+    StageApprovalMessage,
     StageCompletionMessage,
     StationCertificate,
 )
@@ -42,12 +44,41 @@ DEFAULT_DEADLINE_SECONDS = 600
 DEFAULT_POLL_ATTEMPTS = 6
 DEFAULT_POLL_INTERVAL_SECONDS = 1.0
 EXPECTED_HTTP_STATUS = 202
+#: Approval operatora QA kończy się `200` (zapis lub idempotentne powtórzenie).
+EXPECTED_HTTP_STATUS_APPROVAL = 200
 DOMAIN_NAME = "SupplyChain"
 DOMAIN_VERSION = "1"
 
 
+def domain_for(chain_id: int, verifying_contract: str) -> Eip712Domain:
+    """Domena EIP-712 z konfiguracji sieci (chainId i adres kontraktu).
+
+    Wspólna dla podpisu stacji (`StageCompletion`) i operatora QA
+    (`StageApproval`); domena wiąże podpis z siecią i konkretnym wdrożeniem.
+    """
+    return Eip712Domain(
+        name=DOMAIN_NAME,
+        version=DOMAIN_VERSION,
+        chainId=chain_id,
+        verifyingContract=verifying_contract,
+    )
+
+
 class RunnerError(ValueError):
     """Przebieg scenariusza odbiegł od oczekiwań (fail-closed)."""
+
+
+class Approver(Protocol):
+    """Operator zmiany, który podpisuje `StageApproval` i wysyła approval.
+
+    Runner nie wie, jak powstaje podpis ani token: dostaje obiekt z metodą
+    `approve(commandId, message)`. W CLI jest to `approval.QaOperator` (SIWE +
+    podpis kluczem QA + `POST .../approval`), a w testach atrapa bez sieci.
+    """
+
+    def approve(self, command_id: str, message: StageApprovalMessage) -> CommandStatus:
+        """Zapisuje approval dla kandydata i zwraca zaktualizowany status polecenia."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -96,6 +127,7 @@ class Runner:
         deadline_seconds: int = DEFAULT_DEADLINE_SECONDS,
         poll_attempts: int = DEFAULT_POLL_ATTEMPTS,
         poll_interval: float = DEFAULT_POLL_INTERVAL_SECONDS,
+        approvers: Mapping[str, Approver] | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         if deadline_seconds <= 0:
@@ -114,6 +146,7 @@ class Runner:
         self._deadline_seconds = deadline_seconds
         self._poll_attempts = poll_attempts
         self._poll_interval = poll_interval
+        self._approvers = dict(approvers) if approvers else {}
         self._sleep = sleep
 
     def run(self) -> RunResult:
@@ -123,7 +156,9 @@ class Runner:
         zostać odrzucone (opcjonalnie konkretnym `errorCode`) i nie czeka na
         potwierdzenie. Krok pozytywny może po `202` czekać na `nextStage`
         (tryb E2E), na wynik polecenia (`outcome`, wymaga tokenu) albo zakończyć
-        się na samym przyjęciu (accept-only).
+        się na samym przyjęciu (accept-only). Krok z `approve` (etap kontroli)
+        po przyjęciu zgłoszenia wykonuje podejścia operatora QA; krok `resume`
+        zgłasza nowy raport tego samego etapu według reguły zastępowania.
         """
         batch_id = self._scenario.batch_id()
         domain = self._domain()
@@ -162,22 +197,36 @@ class Runner:
             # Samodzielny krok (`startStage > 0`, np. etap 1 partii z GUI): zanim
             # wyślemy zgłoszenie, sprawdzamy, że partia oczekuje właśnie tego etapu.
             # Bez tego pomylony numer partii albo zła kolejność kończyłyby się
-            # błędem backendu, a nie jasnym komunikatem runnera.
-            if self._scenario.startStage > 0 and step.stageId == self._scenario.startStage:
+            # błędem backendu, a nie jasnym komunikatem runnera. `resume` celowo
+            # pomijamy: ponowienie po `FAILED`/`REJECTED` rozstrzyga backend
+            # (reguła zastępowania), a nie precheck stanu.
+            if (
+                step.action == "submit"
+                and self._scenario.startStage > 0
+                and step.stageId == self._scenario.startStage
+            ):
                 self._require_batch_at_stage(batch_id, step.stageId)
 
             accepted = self._api.submit_stage(batch_id, submission)
+            command_id = accepted.commandId
+            # Bramka QA (etap kontroli): po przyjęciu zgłoszenia operator zmiany
+            # zatwierdza kandydata `WAITING_FOR_QA` podpisem `StageApproval`.
+            if step.approve is not None:
+                self._run_approvals(step, command_id, report, deadline)
+
             if step.expect.outcome is None:
                 self._check_accept_only(step, report.qaPassed)
-                status_text, command_id, outcome = "ACCEPTED", accepted.commandId, None
+                status_text, outcome = "ACCEPTED", None
             else:
-                status = self._await_command(accepted.commandId)
+                status = self._await_command(command_id)
                 self._check(step, report.qaPassed, status)
-                status_text, command_id, outcome = status.status, status.commandId, status.outcome
+                status_text, outcome = status.status, status.outcome
 
             next_stage = None
             if step.expect.nextStage is not None:
                 next_stage = self._await_next_stage(batch_id, step.expect.nextStage)
+            elif step.expect.completed:
+                self._await_completed(batch_id)
             elif self._chain is not None:
                 next_stage = self._chain.get_batch(batch_id).next_stage
 
@@ -193,6 +242,65 @@ class Runner:
             )
 
         return RunResult(self._scenario.name, batch_id, tuple(results))
+
+    def _run_approvals(
+        self,
+        step: ScenarioStep,
+        command_id: str,
+        report: Report,
+        approval_deadline: int,
+    ) -> None:
+        """Wykonuje podejścia approval dla przyjętego etapu kontroli.
+
+        Dla każdego podejścia wybiera klucz operatora QA (`primary`/`secondary`),
+        podpisuje `StageApproval` dla dokładnie tego `reportHash` (z
+        `approvalDeadline` = deadline stacji, DEC-11) i wysyła
+        `POST .../approval`. Brak klucza operatora to `RunnerError` (fail-closed),
+        tak samo jak przyjęcie approval tam, gdzie oczekiwano odrzucenia, albo
+        odrzucenie tam, gdzie oczekiwano zapisu. Kolejność podejść jest zachowana
+        - scenariusz może opisać dwóch operatorów (konflikt).
+        """
+        assert step.approve is not None  # wołane tylko, gdy approve jest ustawione
+        for attempt in step.approve:
+            approver = self._approvers.get(attempt.operator)
+            if approver is None:
+                raise RunnerError(
+                    f"etap {step.stageId}: brak klucza operatora {attempt.operator!r} "
+                    "dla kroku approve (podaj --qa-key albo --qa-key-alt)"
+                )
+            message = StageApprovalMessage(
+                batchId=report.batchId,
+                stageId=step.stageId,
+                reportHash=report_hash(report),
+                deadline=approval_deadline,
+            )
+            try:
+                approver.approve(command_id, message)
+            except ApiError as exc:
+                if attempt.expect.httpStatus == EXPECTED_HTTP_STATUS_APPROVAL:
+                    raise RunnerError(
+                        f"etap {step.stageId}: approval odrzucone (HTTP {exc.status}, "
+                        f"kod {exc.code}), a oczekiwano zapisu (200)"
+                    ) from exc
+                if exc.status != attempt.expect.httpStatus:
+                    raise RunnerError(
+                        f"etap {step.stageId}: approval zwróciło HTTP {exc.status} "
+                        f"({exc.code}), a oczekiwano {attempt.expect.httpStatus}"
+                    ) from exc
+                if (
+                    attempt.expect.errorCode is not None
+                    and exc.code != attempt.expect.errorCode
+                ):
+                    raise RunnerError(
+                        f"etap {step.stageId}: approval zwróciło kod {exc.code}, "
+                        f"a oczekiwano {attempt.expect.errorCode}"
+                    ) from exc
+            else:
+                if attempt.expect.httpStatus != EXPECTED_HTTP_STATUS_APPROVAL:
+                    raise RunnerError(
+                        f"etap {step.stageId}: approval przyjęte (HTTP 200), "
+                        f"a oczekiwano HTTP {attempt.expect.httpStatus}"
+                    )
 
     def _await_command(self, command_id: str) -> CommandStatus:
         """Czeka, aż polecenie będzie terminalne (`CONFIRMED`/`FAILED`)."""
@@ -328,11 +436,26 @@ class Runner:
             f"(ostatni nextStage={last_seen})"
         )
 
+    def _await_completed(self, batch_id: str) -> None:
+        """Czeka, aż publiczna projekcja pokaże `completed=true` (ostatni etap).
+
+        Dla ukończonej partii API zwraca `nextStage=null`, więc nie da się czekać
+        na `nextStage=4`. `404` (indexer nie widzi partii) ponawiamy do limitu prób.
+        """
+        for _ in range(self._poll_attempts):
+            try:
+                batch = self._api.get_batch_projection(batch_id)
+            except ApiError as exc:
+                if exc.status != 404:
+                    raise
+            else:
+                if batch.completed:
+                    return
+            self._sleep(self._poll_interval)
+        raise RunnerError(
+            f"partia {batch_id} nie została potwierdzona jako zakończona w limicie prób"
+        )
+
     def _domain(self) -> Eip712Domain:
         """Domena EIP-712 z konfiguracji sieci (chainId i kontrakt wdrożenia)."""
-        return Eip712Domain(
-            name=DOMAIN_NAME,
-            version=DOMAIN_VERSION,
-            chainId=self._config.chain_id,
-            verifyingContract=self._config.verifying_contract,
-        )
+        return domain_for(self._config.chain_id, self._config.verifying_contract)

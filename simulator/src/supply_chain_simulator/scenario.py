@@ -12,6 +12,13 @@ z profilem to oczekiwany `outcome=REJECTED` (202), nie błąd scenariusza.
 `startStage` (domyślnie `0`) pozwala opisać pojedynczy, samodzielny krok dla partii
 utworzonej wcześniej: `0` to pełny przebieg od nowej partii, `> 0` to np. zgłoszenie
 etapu 1 partii z potwierdzonym etapem 0 (numer partii podaje `--batch-number`).
+
+`action` (tydzień 6) rozróżnia zgłoszenie nowego raportu (`submit`) i ponowne
+zgłoszenie tego samego etapu po `FAILED`/`REJECTED` według reguły zastępowania
+(`resume`). `approve` (lista podejść operatora QA) opisuje zatwierdzenie kandydata
+`WAITING_FOR_QA` po przyjęciu etapu kontroli - scenariusz może wskazać dwóch
+operatorów (`primary`/`secondary`), żeby sprawdzić konflikt. Klucze operatora QA
+pochodzą z CLI (`--qa-key`/`--qa-key-alt`), nie z pliku scenariusza.
 """
 
 from __future__ import annotations
@@ -48,14 +55,50 @@ class StepExpectation(StrictModel):
     httpStatus: Annotated[int, Field(ge=100, le=599)] = 202
     outcome: Literal["ACCEPTED", "REJECTED"] | None = None
     nextStage: Annotated[int, Field(ge=0, le=4)] | None = None
+    #: Dla ostatniego etapu: czekaj, aż publiczna projekcja pokaże `completed=true`
+    #: (API zwraca wtedy `nextStage=null`, więc nie da się czekać na `nextStage` 4).
+    completed: bool | None = None
     errorCode: str | None = None
 
 
+class ApproveExpectation(StrictModel):
+    """Oczekiwany wynik jednego podejścia approval: status HTTP i kod błędu.
+
+    Domyślnie `200` (approval zapisane). Wartość inna niż `200` opisuje krok
+    negatywny: `403` (brak roli QA, zły podpis albo adres operatora równy
+    stacji), `409` (konflikt `APPROVAL_CONFLICT`) albo `410` (wygasły kandydat).
+    """
+
+    httpStatus: Annotated[int, Field(ge=100, le=599)] = 200
+    errorCode: str | None = None
+
+
+class ApproveAttempt(StrictModel):
+    """Jedno podejście operatora do zatwierdzenia kandydata QA.
+
+    `operator` wskazuje klucz operatora QA z CLI (`--qa-key` = `primary`,
+    `--qa-key-alt` = `secondary`) - dzięki temu scenariusz opisuje dwóch różnych
+    operatorów (konflikt). Kolejność podejść jest zachowana.
+    """
+
+    operator: Literal["primary", "secondary"] = "primary"
+    expect: ApproveExpectation = Field(default_factory=ApproveExpectation)
+
+
 class ScenarioStep(StrictModel):
-    """Jeden krok: etap, opcjonalny wynik negatywny i oczekiwanie."""
+    """Jeden krok scenariusza.
+
+    `action` rozróżnia zgłoszenie raportu (`submit`, domyślnie), ponowne
+    zgłoszenie tego samego etapu po `FAILED`/`REJECTED` według reguły
+    zastępowania (`resume`) oraz krok negatywny opisany przez `expect`.
+    `approve` (lista podejść) dokłada zatwierdzenie operatora zmiany po
+    przyjęciu zgłoszenia etapu - bramka QA dla etapu kontroli.
+    """
 
     stageId: StageId
     forceQaFail: bool = False
+    action: Literal["submit", "resume"] = "submit"
+    approve: Annotated[list[ApproveAttempt], Field(min_length=1)] | None = None
     expect: StepExpectation
 
 
@@ -83,19 +126,19 @@ class Scenario(StrictModel):
 
     @model_validator(mode="after")
     def _stages_are_sequential(self) -> Scenario:
-        """Etapy dodatnie (oczekujące `202`) muszą iść kolejno od `startStage`.
+        """Kroki `submit` (oczekujące `202`) muszą iść kolejno od `startStage`.
 
         Pełny scenariusz (`startStage=0`) zachowuje wymóg startu od etapu 0, więc
-        nie osłabiamy walidacji przebiegu partii. Scenariusz samodzielnego kroku
-        (`startStage>0`) może zaczynać od tego etapu - właśnie dla zgłoszenia
-        etapu 1 partii, która ma już potwierdzony etap 0.
-
-        Kroki negatywne (`expect.httpStatus != 202`) mogą wskazywać dowolny etap -
-        właśnie po to istnieją: sprawdzają np. powtórne zgłoszenie już ukończonego
-        etapu (`409 STAGE_ALREADY_COMPLETED`). Nie przesuwają licznika.
+        nie osłabiamy walidacji przebiegu partii. Krok `resume` (ponowne
+        zgłoszenie tego samego etapu po `FAILED`/`REJECTED`) oraz kroki negatywne
+        (`expect.httpStatus != 202`) nie przesuwają licznika - właśnie po to
+        istnieją: `resume` powtarza etap, a krok negatywny sprawdza np. powtórne
+        zgłoszenie już ukończonego etapu (`409 STAGE_ALREADY_COMPLETED`).
         """
         expected = self.startStage
         for step in self.steps:
+            if step.action != "submit":
+                continue
             if step.expect.httpStatus != 202:
                 continue
             if step.stageId != expected:
@@ -104,6 +147,22 @@ class Scenario(StrictModel):
                     f"oczekiwano {expected}, jest {step.stageId}"
                 )
             expected += 1
+        return self
+
+    @model_validator(mode="after")
+    def _approve_only_on_accepted_step(self) -> Scenario:
+        """`approve` ma sens tylko po przyjętym zgłoszeniu etapu (`httpStatus 202`).
+
+        Zatwierdzić można wyłącznie kandydata `WAITING_FOR_QA`, a ten powstaje
+        dopiero po przyjęciu raportu stacji; na kroku negatywnym nie ma czego
+        zatwierdzać.
+        """
+        for step in self.steps:
+            if step.approve is not None and step.expect.httpStatus != 202:
+                raise ValueError(
+                    f"etap {step.stageId}: approve jest dozwolone tylko na kroku "
+                    "przyjętym (httpStatus 202)"
+                )
         return self
 
     def batch_id(self) -> str:

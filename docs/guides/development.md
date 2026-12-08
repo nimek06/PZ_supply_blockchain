@@ -141,6 +141,39 @@ Dla etapu 1 runner **przed** zgłoszeniem sprawdza publiczną projekcję i wymag
 (statyczne fixture'y są „z przyszłości”). Pełny pokaz w przeglądarce wymaga jeszcze
 widoku historii i tworzenia partii z GUI (Kuba, W5-07..W5-09).
 
+### Dwa klucze i wznowienie (tydzień 6)
+
+Zamknięcie kontroli (etap 2) wymaga **dwóch niezależnych podpisów**: stacji
+(`StageCompletion`) i operatora zmiany (`StageApproval`). Symulator jest stacją, a na
+potrzeby odbioru gra też operatora QA osobnym kluczem. Najprościej — **cały pokaz
+jednym poleceniem, bez flag** (sam stawia stos, kontrakt, backend, stację i klucz QA):
+
+```bash
+simulator/scripts/demo-two-keys.sh
+```
+
+Gdy stos już stoi, te same kroki uruchomisz pojedynczo (klucz QA i adresy podajesz sam):
+
+```bash
+STATION_KEY=... CERTIFICATE=... VERIFYING_CONTRACT=0x... QA_KEY=<plik> \
+  simulator/scripts/run-two-keys.sh              # pełna partia 0..3 z approve
+BACKEND_URL=... VERIFYING_CONTRACT=0x... QA_KEY=<plik> \
+  simulator/scripts/run-approve.sh --command-id <uuid>   # approve konkretnego kandydata
+```
+
+`run-two-keys.sh` tworzy partię (`create-batch.sh`) i uruchamia scenariusz
+`ebike-two-keys.yaml`: etapy 0 i 1 (stacja), etap 2 (`approve` kluczem QA) i etap 3
+(`completed`). Wymaga backendu z `POST /qa/candidates/{id}/approval` (W6-04),
+workera/relayera i indexera. `--qa-key-alt` włącza drugiego operatora (konflikt).
+
+Klucz operatora QA (`--qa-key`/`--qa-key-alt`) jest **osobny od klucza stacji**
+(inny adres - wymóg kontraktu) i trzymany poza repozytorium (0600). Wznowienie:
+`action: resume` w scenariuszu (`ebike-resume-after-rejected.yaml`) zgłasza nowy
+raport tego samego etapu po `FAILED`/`REJECTED` według reguły zastępowania; stary
+podpis zostaje w audycie. `--dry-run` wypisuje plan (krok `approve`, `completed`)
+bez sieci. Odbiór w przeglądarce z portfelem QA i pełny ranking paszportu to
+`docs/planning/weekly/week6/week6-plan.md` (W6-12).
+
 ## Komendy po inicjalizacji
 
 Uruchamiaj każdą grupę z katalogu jej modułu. Skrypty npm i entry point Python

@@ -14,6 +14,7 @@ from supply_chain_simulator.scenario import default_scenarios_directory
 from supply_chain_simulator.vector import (
     ANVIL_KEY_0,
     ANVIL_KEY_1,
+    ANVIL_KEY_2,
     VECTOR_CONTRACT,
     certificate_payload,
 )
@@ -134,3 +135,83 @@ def test_missing_scenario_file_is_reported(
         ]
     )
     assert code == EXIT_FAILURE
+
+
+@pytest.fixture
+def qa_key_file(tmp_path: Path) -> Path:
+    """Plik klucza operatora QA (Anvil #2) w formacie klucza stacji (0600)."""
+    path = tmp_path / "qa-key.json"
+    path.write_text(json.dumps(key_file_payload(ANVIL_KEY_2)), encoding="utf-8")
+    os.chmod(path, 0o600)
+    return path
+
+
+def test_dry_run_two_keys_plan_with_qa_key(
+    station_files: tuple[Path, Path],
+    qa_key_file: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    key_path, cert_path = station_files
+    code = main(
+        [
+            "--scenario",
+            str(default_scenarios_directory() / "ebike-two-keys.yaml"),
+            "--dry-run",
+            "--station-key",
+            str(key_path),
+            "--certificate",
+            str(cert_path),
+            "--verifying-contract",
+            VECTOR_CONTRACT,
+            "--qa-key",
+            str(qa_key_file),
+        ]
+    )
+    out = capsys.readouterr().out
+    assert code == EXIT_OK
+    assert "operator QA: primary=tak" in out
+    assert "approve[primary:200]" in out
+    assert "completed" in out
+
+
+def test_dry_run_approval_scenario_without_qa_key_is_usage_error(
+    station_files: tuple[Path, Path],
+) -> None:
+    key_path, cert_path = station_files
+    code = main(
+        [
+            "--scenario",
+            str(default_scenarios_directory() / "ebike-two-keys.yaml"),
+            "--dry-run",
+            "--station-key",
+            str(key_path),
+            "--certificate",
+            str(cert_path),
+            "--verifying-contract",
+            VECTOR_CONTRACT,
+        ]
+    )
+    assert code == EXIT_USAGE
+
+
+def test_dry_run_two_operators_needs_alt_key(
+    station_files: tuple[Path, Path],
+    qa_key_file: Path,
+) -> None:
+    key_path, cert_path = station_files
+    code = main(
+        [
+            "--scenario",
+            str(default_scenarios_directory() / "ebike-approval-two-operators.yaml"),
+            "--dry-run",
+            "--station-key",
+            str(key_path),
+            "--certificate",
+            str(cert_path),
+            "--verifying-contract",
+            VECTOR_CONTRACT,
+            "--qa-key",
+            str(qa_key_file),
+        ]
+    )
+    assert code == EXIT_USAGE

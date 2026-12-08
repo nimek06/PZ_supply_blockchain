@@ -1,0 +1,20 @@
+scenarioVersion: 1
+name: ebike-approval-no-role
+description: >-
+  Operator QA bez roli `QA_INSPECTOR_ROLE`. Zgłoszenie etapu 2 (kontrola) jest
+  przyjęte (`202`), ale approval kluczem bez aktualnej roli QA musi zostać
+  odrzucone (`403`). Uruchom z `--qa-key` wskazującym klucz konta bez roli QA.
+  Wymaga backendu z approve (W6-04).
+batchNumber: B-2026-0001
+station:
+  reference: ST-001
+seed: 20261207
+startStage: 2
+steps:
+  - stageId: 2
+    approve:
+      - operator: primary
+        expect:
+          httpStatus: 403
+    expect:
+      httpStatus: 202
