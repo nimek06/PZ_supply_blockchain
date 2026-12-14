@@ -9,6 +9,8 @@ import { CommandLookup } from '../batches/CommandLookup'
 import { useDataSource } from '../batches/dataSource'
 import { DataSourceToggle } from '../batches/DemoNotice'
 import { DEMO_BATCH_NUMBERS, DEMO_COMMANDS } from '../batches/demoData'
+import { SUPPLY_BATCH_NUMBERS } from '../batches/demoSupplyChain'
+import { BatchServicePanel } from './BatchServicePanel'
 import { CreateBatchPanel } from './CreateBatchPanel'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -36,6 +38,7 @@ export function OperatorPage() {
       />
       <Band className="grid gap-6">
         <CreateBatchPanel source={source} />
+        <BatchServicePanel source={source} />
 
         <Card title="Znajdź partię">
           <BatchNumberForm submitLabel="Pokaż partię" onBatch={setBatchNumber} />
@@ -65,7 +68,7 @@ export function OperatorPage() {
           <details className="text-sm text-muted">
             <summary className="cursor-pointer">Przykłady w danych demo</summary>
             <ul className="mt-2 grid gap-1 pl-4 font-mono text-xs">
-              {Object.values(DEMO_BATCH_NUMBERS).map((value) => (
+              {[...Object.values(DEMO_BATCH_NUMBERS), ...Object.values(SUPPLY_BATCH_NUMBERS)].map((value) => (
                 <li key={value}>{value}</li>
               ))}
               {Object.values(DEMO_COMMANDS).map((command) => (

@@ -16,6 +16,9 @@ export function QueryError({ error, what }: { error: unknown; what: string }) {
       <Alert tone={known.tone} title={known.title}>
         {known.hint}
         {retryAfter !== null && <span className="block">Nowy raport tego etapu dozwolony po {formatUnix(retryAfter)}.</span>}
+        {(apiError.status ?? 0) >= 500 && apiError.message !== known.title && (
+          <span className="block text-xs opacity-75">Szczegóły: {apiError.message}</span>
+        )}
         {apiError.correlationId && <span className="block text-xs opacity-75">ID zgłoszenia: {apiError.correlationId}</span>}
       </Alert>
     )

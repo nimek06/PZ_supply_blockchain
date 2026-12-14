@@ -2,7 +2,7 @@ type Variant = 'primary' | 'secondary' | 'inverse' | 'ghost'
 type Size = 'md' | 'sm'
 
 export const BUTTON_BASE =
-  'inline-flex items-center justify-center font-bold whitespace-nowrap transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-signal disabled:cursor-not-allowed'
+  'inline-flex items-center justify-center font-bold whitespace-nowrap transition-colors disabled:cursor-not-allowed'
 
 export const BUTTON_SIZES: Record<Size, string> = {
   md: 'h-12 px-6 text-[15px]',

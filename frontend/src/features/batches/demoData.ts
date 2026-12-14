@@ -1,9 +1,18 @@
 import { ApiError } from '../../lib/api/client'
-import { keccak256, stringToBytes } from 'viem'
 import type { BatchResponse, CommandStatus, HistoryEntry, HistoryPage } from '../../lib/api/types'
 import { batchIdOf } from '../../lib/blockchain/typedData'
-import { DEMO_QA_OPERATOR, DEMO_STATION, DEMO_TIME_BASE, demoReport, type DemoGatewayCase } from './demoReports'
-import { STAGES } from './stages'
+import type { GenealogyDirection } from '../../lib/api/genealogyApi'
+import type { CommandAccepted, GenealogyPage, ImpactReport, RecallStatus } from '../../lib/api/types'
+import { DEMO_TIME_BASE, demoEntry } from './demoReports'
+import {
+  SUPPLY_BATCHES,
+  demoDec18Fields,
+  demoGenealogyPage,
+  demoImpactOf,
+  demoLinkComponents,
+  demoRecall,
+  demoRecallStatusOf,
+} from './demoSupplyChain'
 
 // DANE DEMONSTRACYJNE. Kształt zgodny z OpenAPI, ale nic tu nie pochodzi z blockchaina.
 // UI zawsze oznacza je etykietą "dane demo". B-2026-0007 to partia z shared/fixtures/report-valid-*.
@@ -26,6 +35,8 @@ const BATCHES: Record<string, BatchResponse> = {
   'B-2026-0009': batch('B-2026-0009', 1, true),
   'B-2026-0010': batch('B-2026-0010', 0),
   'B-2026-0011': batch('B-2026-0011', 2),
+  'B-2026-0015': batch('B-2026-0015', 2),
+  ...Object.fromEntries(Object.entries(SUPPLY_BATCHES).map(([batchNumber, { nextStage }]) => [batchNumber, batch(batchNumber, nextStage)])),
 }
 
 export const DEMO_BATCH_NUMBERS = {
@@ -34,6 +45,7 @@ export const DEMO_BATCH_NUMBERS = {
   stale: 'B-2026-0009',
   fresh: 'B-2026-0010',
   integrityProblems: 'B-2026-0011',
+  notJsonReport: 'B-2026-0015',
   notFound: 'B-2026-0404',
   networkError: 'B-2026-0503',
 } as const
@@ -103,7 +115,8 @@ export function demoBatchByNumber(batchNumber: string, signal?: AbortSignal): Pr
     }
     const found = BATCHES[batchNumber]
     if (!found) throw new ApiError(`Nie ma partii ${batchNumber}`, 404, 'NOT_FOUND', 'demo')
-    return found
+    // Pola DEC-18 liczone przy każdym odczycie: akcja serwisowa albo dopięcie części w demo zmienia je od razu.
+    return { ...found, ...demoDec18Fields(batchNumber) }
   }, signal)
 }
 
@@ -117,35 +130,14 @@ export function demoCommand(commandId: string, signal?: AbortSignal): Promise<Co
 
 // Historia demo. Etapy zgadzają się z nextStage partii powyżej; B-2026-0007 ma też odrzucenie etapu 1.
 // Raporty mają prawdziwy hash, a B-2026-0011 pokazuje raport zmieniony po podpisie i raport niedostępny w IPFS.
-interface EntryOptions {
-  confirmed?: boolean
-  gatewayCase?: DemoGatewayCase
-}
-
-function entry(batchNumber: string, stageId: number, outcome: HistoryEntry['outcome'], blockNumber: number, options: EntryOptions = {}): HistoryEntry {
-  const { confirmed = true, gatewayCase = 'ok' } = options
-  const blockTimestamp = DEMO_TIME_BASE + blockNumber * 12
-  const { reportHash, cid } = demoReport(batchNumber, stageId, { qaPassed: outcome === 'COMPLETED', timestamp: blockTimestamp - 30, gatewayCase })
-  return {
-    stageId,
-    stageCode: STAGES[stageId]!.code,
-    outcome,
-    reportHash,
-    cid,
-    station: DEMO_STATION,
-    qaOperator: stageId === 2 && outcome === 'COMPLETED' ? DEMO_QA_OPERATOR : null,
-    txHash: keccak256(stringToBytes(`${batchNumber}:${stageId}:${blockNumber}:tx`)),
-    blockNumber,
-    blockTimestamp,
-    txIndex: 0,
-    logIndex: 1,
-    confirmations: confirmed ? 1 : 0,
-    confirmed,
-  }
-}
+const entry = demoEntry
 
 const HISTORY: Record<string, HistoryEntry[]> = {
-  'B-2026-0007': [entry('B-2026-0007', 0, 'COMPLETED', 10), entry('B-2026-0007', 1, 'REJECTED', 12), entry('B-2026-0007', 1, 'COMPLETED', 15)],
+  'B-2026-0007': [
+    entry('B-2026-0007', 0, 'COMPLETED', 10),
+    entry('B-2026-0007', 1, 'REJECTED', 12),
+    entry('B-2026-0007', 1, 'COMPLETED', 15),
+  ],
   'B-2026-0008': [0, 1, 2, 3].map((stageId) => entry('B-2026-0008', stageId, 'COMPLETED', 20 + stageId)),
   'B-2026-0009': [entry('B-2026-0009', 0, 'COMPLETED', 17, { confirmed: false })],
   'B-2026-0010': [],
@@ -153,9 +145,13 @@ const HISTORY: Record<string, HistoryEntry[]> = {
     entry('B-2026-0011', 0, 'COMPLETED', 30, { gatewayCase: 'tampered' }),
     entry('B-2026-0011', 1, 'COMPLETED', 31, { gatewayCase: 'missing' }),
   ],
+  'B-2026-0015': [entry('B-2026-0015', 0, 'COMPLETED', 33), entry('B-2026-0015', 1, 'COMPLETED', 34, { gatewayCase: 'not-json' })],
+  ...Object.fromEntries(Object.entries(SUPPLY_BATCHES).map(([batchNumber, { history }]) => [batchNumber, history])),
 }
 
-const HISTORY_BY_ID = new Map<string, { batchNumber: string; items: HistoryEntry[] }>(Object.entries(HISTORY).map(([batchNumber, items]) => [batchIdOf(batchNumber), { batchNumber, items }]))
+const HISTORY_BY_ID = new Map<string, { batchNumber: string; items: HistoryEntry[] }>(
+  Object.entries(HISTORY).map(([batchNumber, items]) => [batchIdOf(batchNumber), { batchNumber, items }]),
+)
 
 // Małe strony, żeby w demo było widać przycisk kolejnej strony.
 export const DEMO_HISTORY_PAGE = 2
@@ -168,7 +164,9 @@ export function demoHistory(batchId: string, cursor: string | null, limit: numbe
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > found.items.length) {
       throw new ApiError('Kursor jest nieaktualny', 400, 'CURSOR_STALE', 'demo')
     }
-    const end = offset + Math.min(limit, DEMO_HISTORY_PAGE)
+    // Stare partie demo mają małe strony, żeby było widać stronicowanie; łańcuch DEC-18 pokazuje całą trasę od razu.
+    const pageSize = found.batchNumber in SUPPLY_BATCHES ? 20 : DEMO_HISTORY_PAGE
+    const end = offset + Math.min(limit, pageSize)
     const stale = BATCHES[found.batchNumber]?.projection.stale === true
     return {
       items: found.items.slice(offset, end),
@@ -176,4 +174,44 @@ export function demoHistory(batchId: string, cursor: string | null, limit: numbe
       projection: stale ? { lastIndexedBlock: 17, requiredConfirmations: 1, stale: true } : freshProjection,
     }
   }, signal)
+}
+
+// DEC-18 w demo: genealogia, akcje serwisowe i dopinanie części (dane w demoSupplyChain.ts).
+
+const BATCH_NUMBER_BY_ID = new Map(Object.keys(BATCHES).map((batchNumber) => [batchIdOf(batchNumber).toLowerCase(), batchNumber]))
+
+function demoBatchNumberOf(batchId: string): string {
+  const found = BATCH_NUMBER_BY_ID.get(batchId.toLowerCase())
+  if (!found) throw new ApiError('Nie ma takiej partii', 404, 'NOT_FOUND', 'demo')
+  return found
+}
+
+const completedOf = (batchNumber: string) => BATCHES[batchNumber]?.completed === true
+const historyOf = (batchNumber: string) => HISTORY[batchNumber] ?? []
+
+export function demoGenealogy(
+  batchId: string,
+  direction: GenealogyDirection,
+  { cursor, limit, productType, signal }: { cursor: string | null; limit: number; productType?: string | null; signal?: AbortSignal },
+): Promise<GenealogyPage> {
+  return later(() => demoGenealogyPage(demoBatchNumberOf(batchId), direction, { cursor, limit, productType, completedOf }), signal)
+}
+
+export function demoRecallStatus(batchId: string, signal?: AbortSignal): Promise<RecallStatus> {
+  return later(() => demoRecallStatusOf(demoBatchNumberOf(batchId)), signal)
+}
+
+export function demoImpact(batchId: string, signal?: AbortSignal): Promise<ImpactReport> {
+  return later(() => demoImpactOf(demoBatchNumberOf(batchId), completedOf, historyOf), signal)
+}
+
+export function demoRecallBatch(batchId: string, reason: string): Promise<CommandAccepted> {
+  return later(() => demoRecall(demoBatchNumberOf(batchId), reason))
+}
+
+export function demoLinkBatchComponents(batchId: string, componentBatchIds: string[]): Promise<CommandAccepted> {
+  return later(() => {
+    const batchNumber = demoBatchNumberOf(batchId)
+    return demoLinkComponents(batchNumber, componentBatchIds.map(demoBatchNumberOf), !completedOf(batchNumber))
+  })
 }

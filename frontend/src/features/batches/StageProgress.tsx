@@ -15,10 +15,10 @@ const LABELS: Record<StepState, string> = { done: 'potwierdzony', next: 'następ
 
 const BARS: Record<StepState, string> = { done: 'bg-ink', next: 'bg-signal', todo: 'bg-line' }
 
-// Trasa partii przez cztery stacje, z projekcji backendu. "Potwierdzony" tylko dla etapów przed nextStage.
+// Trasa partii przez pięć etapów (z dostawą), z projekcji backendu. "Potwierdzony" tylko dla etapów przed nextStage.
 export function StageProgress({ batch }: { batch: Pick<BatchResponse, 'completed' | 'nextStage'> }) {
   return (
-    <ol className="grid grid-cols-2 gap-x-1 gap-y-4 sm:grid-cols-4" aria-label="Etapy partii">
+    <ol className="grid grid-cols-3 gap-x-1 gap-y-4 sm:grid-cols-5" aria-label="Etapy partii">
       {STAGES.map((stage) => {
         const state = stepState(batch, stage.id)
         return (
