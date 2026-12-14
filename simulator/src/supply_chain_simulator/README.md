@@ -79,3 +79,14 @@ podaje `--qa-key` (drugi operator: `--qa-key-alt`), a komenda `--approve-candida
 `approve` (lista podejść, `primary`/`secondary`) oraz `action: resume` dla ponowienia
 po `FAILED`/`REJECTED`. Klucz QA nigdy nie jest kluczem stacji i nigdy nie trafia do
 repozytorium; w testach to publiczne klucze deweloperskie Anvil #1 (stacja) i #2 (QA).
+
+Odporność i konkurencja (tydzień 7, W7-10): `runner.py` ma `submit_repeats` (CLI
+`--repeat-submit N`) - dla każdego dodatniego kroku wysyła ten sam podpisany raport `N`
+razy identycznymi bajtami i wymaga jednego `commandId` (idempotencja po digescie, brak
+nonce); inny `commandId` to `RunnerError`, a krok negatywny nie jest ponawiany. Nowe
+scenariusze: `ebike-certificate-invalid.yaml` i `ebike-certificate-revoked.yaml` (kroki
+negatywne certyfikatu, `403`) oraz `ebike-idempotent-retry.yaml` (retry). Skrypty
+`scripts/run-concurrency.sh` (dwie stacje równolegle + 10x retry),
+`scripts/run-resilience.sh` (awaria Kubo/RPC, restart backendu) i
+`scripts/demo-tamper.sh` (Live Tamper Demo: lokalna bramka podmienia raport dla jednego
+CID, paszport pokazuje `HASH MISMATCH`) opisuje `scripts/README.md`.

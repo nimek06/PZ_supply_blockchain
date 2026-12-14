@@ -99,3 +99,43 @@ Zmienne: `BACKEND_URL`, `RPC_URL`, `CHAIN_ID`, `VERIFYING_CONTRACT`, `STATION_KE
 repozytorium (0600); skrypty nie wypisują kluczy, tylko adres operatora. Klucz QA musi
 należeć do konta z rolą `QA_INSPECTOR_ROLE` i o adresie różnym od stacji.
 
+## Odporność, konkurencja i Live Tamper (tydzień 7)
+
+Stos (Compose), kontrakty, backend (worker+indexer) i stacja powstają osobno
+(`backend/scripts/running-local-e2e.md`); te skrypty tylko wykonują przebieg na
+działającym stosie.
+
+- `run-concurrency.sh` — odporność na konkurencję: (1) `RETRY_COUNT`× (domyślnie 10)
+  retry tego samego zgłoszenia identycznymi bajtami -> jedno `commandId` i jeden wpis
+  historii (`--repeat-submit`); (2) dwie partie, dwie stacje równolegle przez jeden
+  relayer -> brak kolizji nonce (różne `txHash` etapu 0). `--dry-run` bez sieci.
+  ```bash
+  STATION_KEY=... CERTIFICATE=... VERIFYING_CONTRACT=0x... simulator/scripts/run-concurrency.sh
+  ```
+- `run-resilience.sh` — odporność na awarie: zatrzymany RPC (Anvil) -> projekcja
+  `stale=true` albo `503` (jawnie, bez pozornego sukcesu); zatrzymane Kubo -> etap się
+  nie potwierdza; restart backendu -> historia partii niezmieniona. Wymaga backendu
+  uruchomionego przez `backend/scripts/local-e2e/start-backend.sh` (skrypt go restartuje).
+  ```bash
+  STATION_KEY=... CERTIFICATE=... VERIFYING_CONTRACT=0x... simulator/scripts/run-resilience.sh
+  ```
+- `demo-tamper.sh` — **Live Tamper Demo**: podmienia jedną wartość w raporcie etapu i
+  pokazuje w przeglądarce alarm `HASH MISMATCH`. CID jest adresowany treścią, więc
+  skrypt uruchamia lokalną bramkę (proxy do bramki Kubo), która dla jednego CID zwraca
+  podmieniony raport; paszport pobiera raport przez `/ipfs/<cid>`, więc widzi raport
+  niezgodny z hashem z łańcucha. Skrypt sam liczy oba hashe (JCS + Keccak) i wypisuje
+  instrukcję wskazania frontendu na bramkę.
+  ```bash
+  simulator/scripts/demo-tamper.sh --batch-number B-2026-0001 [--stage 0] [--dry-run]
+  ```
+  Po starcie ustaw raz w `frontend/.env` `IPFS_GATEWAY_URL=http://127.0.0.1:8099`
+  (albo `VITE_IPFS_GATEWAY_URL=http://127.0.0.1:8099/ipfs`), zrestartuj dev-serwer i
+  otwórz `/passport/<numer>`. Zatrzymanie: Ctrl-C. Port i adresy nadpiszesz przez
+  `TAMPER_PORT`, `KUBO_GATEWAY_URL`, `KUBO_API_URL`, `BACKEND_URL`, `FRONTEND_URL`.
+
+Zmienne wspólne: `BACKEND_URL`, `RPC_URL`, `CHAIN_ID`, `VERIFYING_CONTRACT`,
+`STATION_KEY`, `CERTIFICATE`, `WAIT_ATTEMPTS`, `WAIT_INTERVAL`; `run-concurrency.sh`
+dodatkowo `RETRY_COUNT`; `demo-tamper.sh` `KUBO_API_URL`, `KUBO_GATEWAY_URL`,
+`TAMPER_PORT`, `FRONTEND_URL`. Klucz i certyfikat stacji zostają poza repozytorium;
+skrypty nie wypisują kluczy.
+
