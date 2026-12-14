@@ -220,6 +220,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="przerwa między próbami potwierdzenia/statusu (tryb --scenario)",
     )
     parser.add_argument(
+        "--repeat-submit",
+        type=int,
+        default=1,
+        metavar="INT",
+        help=(
+            "tryb --scenario: wyślij każde zgłoszenie etapu INT razy identycznymi "
+            "bajtami i wymagaj jednego commandId (idempotencja, 10 = pokaz retry)"
+        ),
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="tryb --scenario: sprawdź konfigurację, klucz, certyfikat i plan, bez sieci",
@@ -478,6 +488,10 @@ def _run_mode(args: argparse.Namespace) -> int:
             print(f"error: brak pliku klucza operatora QA ({label}): {path}", file=sys.stderr)
             return EXIT_FAILURE
 
+    if args.repeat_submit < 1:
+        print("error: --repeat-submit musi być co najmniej 1", file=sys.stderr)
+        return EXIT_USAGE
+
     if args.dry_run:
         print(
             f"[dry-run] scenariusz {scenario.name}: partia {scenario.batchNumber} "
@@ -485,6 +499,8 @@ def _run_mode(args: argparse.Namespace) -> int:
         )
         print(f"  stacja {scenario.station.reference}: {station_key.address} (klucz i certyfikat OK)")
         print(f"  chainId {args.chain_id}, verifyingContract {args.verifying_contract}")
+        if args.repeat_submit > 1:
+            print(f"  retry: każde zgłoszenie etapu wysłane {args.repeat_submit}x (identyczne bajty)")
         if uses_approve:
             primary = "tak" if qa_primary_path else "brak"
             secondary = "tak" if args.qa_key_alt else "brak"
@@ -553,6 +569,7 @@ def _run_mode(args: argparse.Namespace) -> int:
             poll_attempts=args.wait_attempts,
             poll_interval=args.wait_interval,
             approvers=approvers,
+            submit_repeats=args.repeat_submit,
         ).run()
     except (RunnerError, ApiError, IdentityError) as exc:
         print(f"error: przebieg nie powiódł się: {exc}", file=sys.stderr)

@@ -22,6 +22,7 @@ from supply_chain_simulator.canonical import report_hash
 from supply_chain_simulator.chain import ChainReader
 from supply_chain_simulator.client import (
     ApiError,
+    CommandAccepted,
     CommandStatus,
     SimulatorApiClient,
     StageSubmission,
@@ -128,6 +129,7 @@ class Runner:
         poll_attempts: int = DEFAULT_POLL_ATTEMPTS,
         poll_interval: float = DEFAULT_POLL_INTERVAL_SECONDS,
         approvers: Mapping[str, Approver] | None = None,
+        submit_repeats: int = 1,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         if deadline_seconds <= 0:
@@ -136,6 +138,8 @@ class Runner:
             raise RunnerError("poll_attempts musi być co najmniej 1")
         if poll_interval < 0:
             raise RunnerError("poll_interval nie może być ujemny")
+        if submit_repeats < 1:
+            raise RunnerError("submit_repeats musi być co najmniej 1")
         self._config = config
         self._scenario = scenario
         self._station_key = station_key
@@ -147,6 +151,7 @@ class Runner:
         self._poll_attempts = poll_attempts
         self._poll_interval = poll_interval
         self._approvers = dict(approvers) if approvers else {}
+        self._submit_repeats = submit_repeats
         self._sleep = sleep
 
     def run(self) -> RunResult:
@@ -207,7 +212,7 @@ class Runner:
             ):
                 self._require_batch_at_stage(batch_id, step.stageId)
 
-            accepted = self._api.submit_stage(batch_id, submission)
+            accepted = self._submit(batch_id, submission)
             command_id = accepted.commandId
             # Bramka QA (etap kontroli): po przyjęciu zgłoszenia operator zmiany
             # zatwierdza kandydata `WAITING_FOR_QA` podpisem `StageApproval`.
@@ -242,6 +247,24 @@ class Runner:
             )
 
         return RunResult(self._scenario.name, batch_id, tuple(results))
+
+    def _submit(self, batch_id: str, submission: StageSubmission) -> CommandAccepted:
+        """Wysyła zgłoszenie etapu; przy `submit_repeats > 1` ponawia identyczne bajty.
+
+        Retry po timeout/awarii wysyła **te same** bajty (brak nonce, DEC-09), więc
+        backend musi zwrócić to samo `commandId` (idempotencja po digescie). Inny
+        `commandId` oznacza, że zgłoszenie nie było identyczne - to błąd, a nie
+        „nowy raport”. Krok negatywny (`_expect_rejection`) nie jest ponawiany.
+        """
+        first = self._api.submit_stage(batch_id, submission)
+        for _ in range(self._submit_repeats - 1):
+            again = self._api.submit_stage(batch_id, submission)
+            if again.commandId != first.commandId:
+                raise RunnerError(
+                    f"powtórzone zgłoszenie zwróciło inny commandId "
+                    f"({again.commandId} != {first.commandId}); treść nie jest identyczna"
+                )
+        return first
 
     def _run_approvals(
         self,

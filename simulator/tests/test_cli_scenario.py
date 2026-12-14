@@ -215,3 +215,49 @@ def test_dry_run_two_operators_needs_alt_key(
         ]
     )
     assert code == EXIT_USAGE
+
+
+def test_dry_run_prints_repeat_submit(
+    station_files: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    key_path, cert_path = station_files
+    code = main(
+        [
+            "--scenario",
+            str(default_scenarios_directory() / "ebike-idempotent-retry.yaml"),
+            "--dry-run",
+            "--repeat-submit",
+            "10",
+            "--station-key",
+            str(key_path),
+            "--certificate",
+            str(cert_path),
+            "--verifying-contract",
+            VECTOR_CONTRACT,
+        ]
+    )
+    out = capsys.readouterr().out
+    assert code == EXIT_OK
+    assert "retry:" in out
+
+
+def test_dry_run_repeat_submit_zero_is_usage_error(
+    station_files: tuple[Path, Path],
+) -> None:
+    key_path, cert_path = station_files
+    code = main(
+        [
+            "--scenario",
+            str(default_scenarios_directory() / "ebike-idempotent-retry.yaml"),
+            "--dry-run",
+            "--repeat-submit",
+            "0",
+            "--station-key",
+            str(key_path),
+            "--certificate",
+            str(cert_path),
+            "--verifying-contract",
+            VECTOR_CONTRACT,
+        ]
+    )
+    assert code == EXIT_USAGE

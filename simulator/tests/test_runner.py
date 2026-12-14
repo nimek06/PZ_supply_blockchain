@@ -665,3 +665,61 @@ def test_completed_expectation_times_out() -> None:
 
     with pytest.raises(RunnerError, match="zakończona"):
         runner.run()
+
+
+# --- submit_repeats: 10x retry = 1 efekt (tydzień 7) --------------------------
+
+
+def repeat_api(*, same_command_id: bool = True) -> tuple[SimulatorApiClient, dict]:
+    """Klient bez sieci: zwraca stały albo rosnący `commandId` (idempotencja)."""
+    state: dict = {"posts": 0, "bodies": []}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        state["posts"] += 1
+        state["bodies"].append(request.content)
+        command_id = "cmd-1" if same_command_id else f"cmd-{state['posts']}"
+        return httpx.Response(202, json={"commandId": command_id, "status": "ACCEPTED"})
+
+    client = SimulatorApiClient(
+        BACKEND_URL, client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    return client, state
+
+
+def runner_with_repeats(active: Scenario, api: SimulatorApiClient, repeats: int) -> Runner:
+    certificate, _ = sign_certificate(certificate_payload(), ANVIL_KEY_0)
+    return Runner(
+        config=config(),
+        scenario=active,
+        station_key=station_key(),
+        certificate=certificate,
+        api=api,
+        clock=lambda: FIXED_NOW,
+        poll_interval=0.0,
+        submit_repeats=repeats,
+        sleep=lambda seconds: None,
+    )
+
+
+def test_repeat_submit_sends_identical_bytes_and_one_command_id() -> None:
+    api, state = repeat_api()
+    runner = runner_with_repeats(scenario("ebike-happy-path"), api, repeats=10)
+    result = runner.run()
+    assert result.outcomes == (None, None)
+    # dwa kroki (etapy 0 i 1) po 10 prób każdy
+    assert state["posts"] == 20
+    # w obrębie jednego etapu wysyłane są te same bajty (identyczny podpisany raport)
+    assert state["bodies"][0] == state["bodies"][9]
+
+
+def test_repeat_submit_rejects_different_command_id() -> None:
+    api, _ = repeat_api(same_command_id=False)
+    runner = runner_with_repeats(scenario("ebike-happy-path"), api, repeats=3)
+    with pytest.raises(RunnerError, match="inny commandId"):
+        runner.run()
+
+
+def test_submit_repeats_must_be_positive() -> None:
+    api, _ = repeat_api()
+    with pytest.raises(RunnerError, match="submit_repeats"):
+        runner_with_repeats(scenario("ebike-happy-path"), api, repeats=0)
