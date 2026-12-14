@@ -8,6 +8,7 @@ import type { BatchResponse } from '../../lib/api/types'
 import type { DataSource } from './dataSource'
 import { DemoBadge } from './DemoNotice'
 import { StageProgress } from './StageProgress'
+import { productTypeName } from './productTypes'
 import { stageName } from './stages'
 
 interface Props {
@@ -27,8 +28,10 @@ export function BatchSummary({ batch, source, updatedAt, showQr = false, actions
     <section className="grid gap-6 bg-panel p-5 sm:p-7">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
+          {batch.productType && <p className="text-lg font-bold text-muted">{productTypeName(batch.productType)}</p>}
           <h2 className="text-3xl font-extrabold sm:text-4xl">{`Partia ${batch.batchNumber}`}</h2>
           <div className="mt-2 flex flex-wrap gap-2">
+            {batch.recalled && <Badge tone="danger">wycofana</Badge>}
             {batch.completed ? <Badge tone="success">ukończona</Badge> : <Badge tone="pending">w produkcji</Badge>}
             <DemoBadge source={source} />
           </div>
@@ -59,6 +62,11 @@ export function BatchSummary({ batch, source, updatedAt, showQr = false, actions
             {batch.projection.lastIndexedBlock}
             {stale ? ', dane nieaktualne' : ''}
           </Field>
+          {batch.productType && (
+            <Field label="Typ produktu">
+              <Mono>{batch.productType}</Mono>
+            </Field>
+          )}
           <Field label="Wymagane potwierdzenia">{batch.projection.requiredConfirmations}</Field>
           {updatedAt !== undefined && updatedAt > 0 && <Field label="Odczytano">{new Date(updatedAt).toLocaleTimeString('pl-PL')}</Field>}
         </Fields>

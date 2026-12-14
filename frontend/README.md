@@ -138,7 +138,16 @@ Stan sprawdzenia (W3-07, W4-09):
 - skaner w Chrome na komputerze z kamerą testową: kod QR z aplikacji otwiera paszport, plik `.wasm`
   idzie z naszego serwera, żadnych zapytań poza `localhost`
 - odmowa kamery, brak kamery i brak HTTPS mają osobne komunikaty (testy z podstawioną kamerą)
-- telefon: jeszcze niesprawdzone (W6-09), ani skaner, ani MetaMask Mobile z certyfikatem deweloperskim
+- telefon: jeszcze niesprawdzone (W6-09, W7-08), ani skaner, ani MetaMask Mobile z certyfikatem deweloperskim.
+  Widok paszportu na wąskim ekranie sprawdzony tylko w przeglądarce na komputerze (720 i 820 px)
+
+Jak sprawdzić na telefonie:
+
+1. `npm run dev:https` i otworzyć na telefonie adres z sieci lokalnej, który poda Vite
+2. zaakceptować ostrzeżenie o certyfikacie
+3. zeskanować kod QR partii z panelu operatora albo wpisać numer, np. `B-2026-0008`
+4. sprawdzić, czy paszport ładuje się w całości i czy wynik weryfikacji raportów jest widoczny
+5. wpisać wynik tutaj, razem z modelem telefonu i przeglądarką
 
 ## Paszport i historia etapów
 
@@ -166,9 +175,60 @@ Weryfikacja raportu (`src/lib/integrity/reportIntegrity.ts`):
 - `VITE_IPFS_GATEWAY_URL` to prefiks razem z `/ipfs`, np. `http://127.0.0.1:8081/ipfs`
 - sprawdzone na lokalnym Kubo: bramka oddaje raport bajt w bajt taki, jak zapisał backend (`cid-version=1`)
 
+Wykrycie fałszerstwa (W7-08):
+
+- raport z innym hashem niż w łańcuchu daje czerwony panel `HASH MISMATCH` z oboma hashami,
+  różniące się znaki są zaznaczone
+- nad historią jest podsumowanie wszystkich wczytanych raportów: zgodne, podmienione albo niesprawdzone
+- wpis i podsumowanie używają tego samego zapytania, więc raport pobierany jest raz
+
 Dane demo (`?demo=1`): `B-2026-0007` z odrzuceniem i paginacją, `B-2026-0008` ukończona,
 `B-2026-0009` nieaktualna, `B-2026-0010` bez etapów, `B-2026-0011` z raportem zmienionym po zapisie
-i raportem niedostępnym w IPFS.
+i raportem niedostępnym w IPFS, `B-2026-0015` z raportem, który nie jest JSON-em.
+
+## Łańcuch dostaw i paszport UE (DEC-18)
+
+- typy pól i endpointów DEC-18 są w `src/lib/api/types.ts`, przepisane z DTO backendu, bo `openapi.yaml`
+  ich jeszcze nie ma (W7-06). Po aktualizacji OpenAPI: `npm run gen:api` i podmiana tych typów
+- paszport pokazuje typ produktu, kartę paszportu UE, części („Z czego zrobiono”), partie z tą częścią
+  („Gdzie użyto”), trasę dostawy i ostrzeżenie o akcji serwisowej
+- karta paszportu UE pobiera `dppMetadata` z IPFS i liczy keccak256(JCS). Dane pokazujemy tylko przy zgodnym
+  hashu, przy niezgodnym jest `HASH MISMATCH`. Bateria ma osobną sekcję LMT (2023/1542)
+- etap 4 to dostawa. Przystanki `IN_TRANSIT` są w historii jako „w drodze” i nie liczą się jako kolejne próby
+- mapa trasy to SVG z `lat`/`lng` z raportów przystanków, bez kafelków z internetu. Punkt trafia na mapę
+  tylko przy zgodnym raporcie. Pod mapą ta sama trasa jako lista
+- linki do części mają w adresie `trail`, np. `?trail=B-2026-0006~EBIKE`, z którego powstają okruszki
+  E-bike › Bateria › Śrubki. To tylko etykiety, dane każdej partii są z API
+- ostrzeżenie o akcji serwisowej korzysta z `GET /batches/{id}/recall-status`, więc wycofane śrubki
+  widać też na rowerze
+
+Panel operatora (W8-07):
+
+- nowa partia ma opcjonalne pola: typ produktu (podpowiedzi z listy), części z innych partii (do 50)
+  i paszport UE jako JSON z dwoma szablonami. Puste pola wysyłają `{}` jak wcześniej
+- treść żądania jest zapisana razem z `Idempotency-Key`, więc ponowienie wysyła to samo
+- „Części i akcja serwisowa”: dopięcie części do otwartej partii i wycofanie partii z oknem, które
+  przed potwierdzeniem pokazuje z `GET /batches/{id}/impact`, których partii to dotyczy
+
+Co czeka na backend:
+
+- `POST /batches` z polami DEC-18, `POST /batches/{id}/components` i `POST /batches/{id}/recall`
+  (W8-04, W8-06). Nazwy pól wzięte z planu W7-06, do sprawdzenia z OpenAPI Mikołaja.
+  W danych demo wszystko działa w pamięci strony i znika po odświeżeniu
+- odczyt (`components`, `used-in`, `recall-status`, `impact`) jest już na backendzie Adama
+
+Dane demo łańcucha: `B-2026-0001` śrubki, `0002` ogniwa, `0003` rama, `0004` silnik, `0005` bateria
+z transferem Chiny → Polska, `0006` e-bike z trasą Shenzhen → Rotterdam → Poznań → Warszawa,
+`0016` silnik z podmienionym paszportem UE.
+
+## Dostępność (W7-09)
+
+- link „Przejdź do treści” na początku strony
+- wyraźna ramka fokusu z klawiatury na każdym elemencie: niebieska na jasnym tle, limonkowa na ciemnym
+- kontrast tekstu policzony dla całej palety, najsłabsza para to szary tekst na tle strony (5,3:1),
+  obramowanie pól ma 4:1
+- komunikaty o ładowaniu i wynikach mają `role="status"`, błędy i fałszerstwa `role="alert"`
+- widoki sprawdzone na szerokości tabletu (820 px)
 
 ## Panel QA
 

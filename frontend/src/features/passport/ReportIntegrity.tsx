@@ -5,7 +5,8 @@ import type { BatchResponse, HistoryEntry } from '../../lib/api/types'
 import type { Verdict } from '../../lib/integrity/reportIntegrity'
 import type { DataSource } from '../batches/dataSource'
 import { ReportView } from '../batches/ReportView'
-import { useReportIntegrity } from './useReportIntegrity'
+import { TamperPanel } from './TamperPanel'
+import { expectedFor, useReportIntegrity } from './useReportIntegrity'
 
 const VERDICTS: Record<Verdict, { label: string; description: string | null; tone: Tone }> = {
   match: { label: 'raport zgodny', description: null, tone: 'success' },
@@ -31,14 +32,7 @@ interface Props {
 
 // Wynik sprawdzenia raportu jednego wpisu historii. Porównanie z danymi zdarzenia z historii serwera (indexer).
 export function ReportIntegrity({ source, batch, entry }: Props) {
-  const expected = {
-    reportHash: entry.reportHash,
-    batchNumber: batch.batchNumber,
-    batchId: batch.batchId,
-    stageId: entry.stageId,
-    station: entry.station,
-  }
-  const query = useReportIntegrity(source, entry.cid, expected)
+  const query = useReportIntegrity(source, entry.cid, expectedFor(batch, entry))
 
   if (query.isPending) {
     return (
@@ -62,7 +56,11 @@ export function ReportIntegrity({ source, batch, entry }: Props) {
           </Button>
         )}
       </div>
-      {view.description && <p className="text-sm">{view.description}</p>}
+      {verdict === 'mismatch' && result ? (
+        <TamperPanel result={result} />
+      ) : (
+        view.description && <p className="text-sm">{view.description}</p>
+      )}
       {result && (
         <details className="fold">
           <summary>Raport i sprawdzenie</summary>
@@ -74,7 +72,9 @@ export function ReportIntegrity({ source, batch, entry }: Props) {
                     <th scope="row" className="py-1.5 pr-6 font-medium whitespace-nowrap">
                       {check.label}
                     </th>
-                    <td className={`py-1.5 font-semibold ${check.verdict === 'mismatch' ? 'text-bad' : check.verdict === 'match' ? 'text-ok' : 'text-warn'}`}>
+                    <td
+                      className={`py-1.5 font-semibold ${check.verdict === 'mismatch' ? 'text-bad' : check.verdict === 'match' ? 'text-ok' : 'text-warn'}`}
+                    >
                       {CHECK_MARKS[check.verdict]}
                       {check.detail && <span className="block text-xs font-normal break-all text-muted">{check.detail}</span>}
                     </td>

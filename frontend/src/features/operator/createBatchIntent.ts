@@ -2,8 +2,12 @@
 // Ponowienie po błędzie sieci wysyła ten sam klucz, więc backend nie utworzy drugiej partii.
 // Trzymamy go w sessionStorage (to nie jest sekret), żeby po odświeżeniu dało się odzyskać status.
 
+import type { CreateBatchRequest } from '../../lib/api/types'
+
 export interface CreateBatchIntent {
   idempotencyKey: string
+  /** Treść żądania. Ponowienie z tym samym kluczem musi wysłać dokładnie to samo. */
+  request?: CreateBatchRequest
   createdAt: number
   commandId?: string
   batchNumber?: string
@@ -48,8 +52,8 @@ export function clearIntent(address: string, storage: Storage | undefined = safe
   }
 }
 
-export function newIntent(now = Date.now()): CreateBatchIntent {
-  return { idempotencyKey: crypto.randomUUID(), createdAt: now }
+export function newIntent(now = Date.now(), request?: CreateBatchRequest): CreateBatchIntent {
+  return { idempotencyKey: crypto.randomUUID(), createdAt: now, ...(request ? { request } : {}) }
 }
 
 function safeStorage(): Storage | undefined {

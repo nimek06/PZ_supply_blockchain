@@ -5,13 +5,15 @@ import { normalizeBatchNumber } from './stages'
 
 interface Props {
   submitLabel: string
+  /** Podpis pola, gdy na stronie są dwa takie formularze. */
+  label?: string
   onBatch: (batchNumber: string) => void
   /** dark: duża wersja na ciemny pas strony głównej. */
   tone?: 'light' | 'dark'
 }
 
 // Numer partii wpisany ręcznie albo zeskanowany z QR. Do rodzica trafia tylko poprawny numer.
-export function BatchNumberForm({ submitLabel, onBatch, tone = 'light' }: Props) {
+export function BatchNumberForm({ submitLabel, label = 'Numer partii', onBatch, tone = 'light' }: Props) {
   const id = useId()
   const [value, setValue] = useState('')
   const [invalid, setInvalid] = useState(false)
@@ -28,7 +30,7 @@ export function BatchNumberForm({ submitLabel, onBatch, tone = 'light' }: Props)
     <div className="grid gap-3">
       <form onSubmit={submit} className="flex flex-col gap-2 sm:flex-row sm:items-end">
         <label htmlFor={id} className={`flex grow flex-col gap-1.5 text-sm font-semibold ${dark ? 'text-panel' : ''}`}>
-          Numer partii
+          {label}
           <input
             id={id}
             value={value}

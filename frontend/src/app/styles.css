@@ -31,11 +31,20 @@ h3 {
 }
 
 input:not([type='checkbox']) {
-  @apply h-12 border-2 border-ink/25 bg-panel px-4 text-base outline-none placeholder:text-muted/60 focus:border-ink;
+  @apply h-12 border-2 border-ink/55 bg-panel px-4 text-base placeholder:text-muted/60 focus:border-ink;
 }
 
 input[aria-invalid='true'] {
   @apply border-bad;
+}
+
+/* Fokus z klawiatury: niebieski na jasnym tle, limonkowy na ciemnym. Oba mają kontrast powyżej 3:1. */
+:focus-visible {
+  outline: 3px solid var(--color-wait);
+  outline-offset: 2px;
+}
+.bg-night :focus-visible {
+  outline-color: var(--color-signal);
 }
 
 /* Akordeon: linia, pogrubiony tytuł i strzałka po prawej. */

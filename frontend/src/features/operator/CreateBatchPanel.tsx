@@ -8,12 +8,13 @@ import { Card } from '../../components/ui/Card'
 import { useSession } from '../../app/session'
 import { createBatch } from '../../lib/api/batchesApi'
 import { toApiError } from '../../lib/api/client'
-import type { CommandAccepted } from '../../lib/api/types'
+import type { CommandAccepted, CreateBatchRequest } from '../../lib/api/types'
 import { BatchLookup } from '../batches/BatchLookup'
 import { useCommandStatus } from '../batches/batchQueries'
 import { CommandStatusCard } from '../batches/CommandStatusCard'
 import type { DataSource } from '../batches/dataSource'
 import { QueryError } from '../batches/QueryError'
+import { NewBatchForm } from './NewBatchForm'
 import { clearIntent, loadIntent, newIntent, saveIntent, type CreateBatchIntent } from './createBatchIntent'
 
 export function CreateBatchPanel({ source }: { source: DataSource }) {
@@ -54,13 +55,13 @@ function CreateBatchFlow({ address }: { address: string }) {
   }
 
   const mutation = useMutation({
-    mutationFn: (current: CreateBatchIntent) => createBatch(current.idempotencyKey),
+    mutationFn: (current: CreateBatchIntent) => createBatch(current.idempotencyKey, current.request ?? {}),
     onSuccess: (accepted: CommandAccepted, current) =>
       update({ ...current, commandId: accepted.commandId, batchNumber: accepted.batchNumber }),
   })
 
-  const start = () => {
-    const created = newIntent()
+  const start = (request: CreateBatchRequest) => {
+    const created = newIntent(Date.now(), request)
     update(created)
     mutation.mutate(created)
   }
@@ -74,7 +75,7 @@ function CreateBatchFlow({ address }: { address: string }) {
     return (
       <Card title="Nowa partia">
         <p className="mb-3 text-sm text-muted">Numer nadaje system. Partia istnieje dopiero po potwierdzeniu transakcji na blockchainie.</p>
-        <Button onClick={start}>Utwórz partię</Button>
+        <NewBatchForm onSubmit={start} />
       </Card>
     )
   }

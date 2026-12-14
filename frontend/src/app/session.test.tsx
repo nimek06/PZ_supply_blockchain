@@ -2,7 +2,7 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { UserRejectedRequestError } from 'viem'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, setBearerToken, takeBearerToken } from '../lib/api/client'
+import { ApiError, notifyUnauthorized, setBearerToken, takeBearerToken } from '../lib/api/client'
 import type { SessionContext } from '../lib/api/types'
 import { SessionProvider, useSession } from './session'
 
@@ -130,6 +130,21 @@ describe('SIWE', () => {
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('signed-in'))
     act(() => wallet.onChange?.({ address: ADDRESS, chainId: 80002 }))
     expect(screen.getByTestId('error')).toHaveTextContent('Zmieniono sieć')
+  })
+
+  it('401 na żądaniu z tokenem kończy sesję z komunikatem o wygaśnięciu', async () => {
+    setup()
+    await userEvent.click(screen.getByText('in'))
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('signed-in'))
+    act(() => notifyUnauthorized())
+    expect(screen.getByTestId('error')).toHaveTextContent('Sesja wygasła, zaloguj się ponownie')
+    expect(takeBearerToken()).toBeNull()
+  })
+
+  it('401 bez zalogowanej sesji niczego nie zmienia', () => {
+    setup()
+    act(() => notifyUnauthorized())
+    expect(screen.getByTestId('status')).toHaveTextContent('signed-out')
   })
 
   it('wylogowanie czyści token i unieważnia go w backendzie', async () => {

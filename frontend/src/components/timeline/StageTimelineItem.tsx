@@ -27,7 +27,8 @@ function BlockTime({ seconds }: { seconds: number }) {
 // Jeden wpis historii jak w śledzeniu przesyłki: czas po lewej, znacznik na linii, zdarzenie po prawej.
 export function StageTimelineItem({ entry, requiredConfirmations, attempt, children }: Props) {
   const rejected = entry.outcome === 'REJECTED'
-  const marker = rejected ? 'bg-bad' : entry.confirmed ? 'bg-ink' : 'border-2 border-ink bg-panel'
+  const inTransit = entry.outcome === 'IN_TRANSIT'
+  const marker = rejected ? 'bg-bad' : inTransit ? 'bg-wait' : entry.confirmed ? 'bg-ink' : 'border-2 border-ink bg-panel'
   return (
     <li className="group grid grid-cols-[1rem_minmax(0,1fr)] gap-x-4 sm:grid-cols-[8.5rem_1rem_minmax(0,1fr)]">
       {/* Na telefonie czas jest nad wpisem, na szerszym ekranie w lewej kolumnie. */}
@@ -48,7 +49,13 @@ export function StageTimelineItem({ entry, requiredConfirmations, attempt, child
               </span>
               {stageName(entry.stageId)}
             </h3>
-            {rejected ? <Badge tone="danger">odrzucony</Badge> : <Badge tone="success">ukończony</Badge>}
+            {rejected ? (
+              <Badge tone="danger">odrzucony</Badge>
+            ) : inTransit ? (
+              <Badge tone="pending">w drodze</Badge>
+            ) : (
+              <Badge tone="success">ukończony</Badge>
+            )}
             {!entry.confirmed && <Badge tone="pending">czeka na potwierdzenie</Badge>}
             {attempt && attempt.total > 1 && (
               <span className="text-sm text-muted">
@@ -70,6 +77,7 @@ export function StageTimelineItem({ entry, requiredConfirmations, attempt, child
           {entry.qaOperator && <span title={entry.qaOperator}>QA {shortAddress(entry.qaOperator)}</span>}
         </p>
         {rejected && <p>Stacja zgłosiła wynik negatywny, partia nie przeszła dalej.</p>}
+        {inTransit && <p>Przystanek w transporcie. Partia jest w drodze, etap nie jest jeszcze zamknięty.</p>}
         <div className="grid gap-2">
           {children}
           <details className="fold border-b">

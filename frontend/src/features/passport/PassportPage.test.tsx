@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { renderWithProviders } from '../../../tests/render'
-import { DEMO_BATCH_NUMBERS } from '../batches/demoData'
+import { DEMO_BATCH_NUMBERS, demoHistory } from '../batches/demoData'
+import { batchIdOf } from '../../lib/blockchain/typedData'
 import { PassportPage } from './PassportPage'
 
 // Dane demo mają opóźnienia jak sieć: partia, historia i bramka IPFS po kolei.
@@ -47,6 +48,36 @@ describe('publiczny paszport bez portfela', () => {
     expect(await screen.findByText('brak możliwości weryfikacji', {}, SLOW)).toBeInTheDocument()
     expect(screen.queryByText('raport zgodny')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sprawdź ponownie' })).toBeInTheDocument()
+  })
+
+  it('pełna partia 0..3: każdy etap zgodny, podsumowanie bez alarmu', async () => {
+    renderPassport(`/passport/${DEMO_BATCH_NUMBERS.completed}?demo=1`)
+    expect(await screen.findByText('ukończona')).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Wczytaj kolejne etapy' }))
+    await waitFor(() => expect(screen.getAllByText('raport zgodny')).toHaveLength(4), SLOW)
+    expect(await screen.findByText('Wszystkie raporty zgodne z łańcuchem (4)', {}, SLOW)).toBeInTheDocument()
+    expect(screen.queryByText('HASH MISMATCH')).not.toBeInTheDocument()
+  })
+
+  it('Live Tamper: podmieniony raport daje HASH MISMATCH z hashem z łańcucha i hashem z pliku', async () => {
+    const page = await demoHistory(batchIdOf(DEMO_BATCH_NUMBERS.integrityProblems), null, 20)
+    const tampered = page.items[0]!
+    renderPassport(`/passport/${DEMO_BATCH_NUMBERS.integrityProblems}?demo=1`)
+    expect(await screen.findByText('HASH MISMATCH', {}, SLOW)).toBeInTheDocument()
+    const panel = screen.getByText('HASH MISMATCH').closest('[role="alert"]') as HTMLElement
+    expect(panel).toHaveTextContent('Hash w łańcuchu (podpisany)')
+    expect(panel).toHaveTextContent(tampered.reportHash)
+    expect(panel).toHaveTextContent('Hash policzony z pliku z IPFS')
+    expect(screen.getByText('Wykryto podmieniony raport: 1 z 2')).toBeInTheDocument()
+  })
+
+  it('raport, który nie jest JSON-em, nie jest ani zgodny, ani fałszerstwem', async () => {
+    renderPassport(`/passport/${DEMO_BATCH_NUMBERS.notJsonReport}?demo=1`)
+    expect(await screen.findByText('brak możliwości weryfikacji', {}, SLOW)).toBeInTheDocument()
+    expect(screen.getAllByText('raport zgodny')).toHaveLength(1)
+    expect(screen.getByText('Treść pod tym CID nie jest JSON-em')).toBeInTheDocument()
+    expect(screen.getByText('Nie udało się sprawdzić 1 z 2 raportów')).toBeInTheDocument()
+    expect(screen.queryByText('HASH MISMATCH')).not.toBeInTheDocument()
   })
 
   it('nowa partia ma pustą historię', async () => {

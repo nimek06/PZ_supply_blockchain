@@ -18,6 +18,9 @@ export interface CheckResult {
   label: string
   verdict: Verdict
   detail?: string
+  /** Wartość z łańcucha i wartość policzona z pliku, gdy sprawdzenie porównuje dwie wartości (np. hash). */
+  expected?: string
+  actual?: string
 }
 
 /** Dane z historii (zdarzenie potwierdzone w łańcuchu), z którymi porównujemy raport. */
@@ -48,9 +51,10 @@ const hashCheck: Check = (report, expected) => {
   } catch {
     return { id: 'hash', label: 'Hash raportu', verdict: 'unverifiable', detail: 'Nie da się kanonizować raportu (JCS)' }
   }
+  const values = { expected: expected.reportHash.toLowerCase(), actual: actual.toLowerCase() }
   return same(actual, expected.reportHash)
-    ? { id: 'hash', label: 'Hash raportu', verdict: 'match', detail: 'Keccak-256 z JCS zgodny z hashem w łańcuchu' }
-    : { id: 'hash', label: 'Hash raportu', verdict: 'mismatch', detail: `Policzony ${actual}, w łańcuchu ${expected.reportHash}` }
+    ? { id: 'hash', label: 'Hash raportu', verdict: 'match', detail: 'Keccak-256 z JCS zgodny z hashem w łańcuchu', ...values }
+    : { id: 'hash', label: 'Hash raportu', verdict: 'mismatch', detail: `Policzony ${actual}, w łańcuchu ${expected.reportHash}`, ...values }
 }
 
 const batchCheck: Check = (report, expected) => {

@@ -1,5 +1,5 @@
 import { api } from './client'
-import type { BatchResponse, CommandAccepted, HistoryPage } from './types'
+import type { BatchResponse, CommandAccepted, CreateBatchRequest, HistoryPage } from './types'
 
 export async function getBatch(batchId: string, signal?: AbortSignal): Promise<BatchResponse> {
   const { data } = await api.get<BatchResponse>(`/batches/${encodeURIComponent(batchId)}`, { signal })
@@ -25,8 +25,11 @@ export async function getBatchHistory(batchId: string, { cursor, limit, signal }
   return data
 }
 
-/** Ten sam `idempotencyKey` dla ponowienia tego samego zamiaru, nowy dla nowej partii. */
-export async function createBatch(idempotencyKey: string): Promise<CommandAccepted> {
-  const { data } = await api.post<CommandAccepted>('/batches', {}, { headers: { 'Idempotency-Key': idempotencyKey } })
+/**
+ * Ten sam `idempotencyKey` dla ponowienia tego samego zamiaru, nowy dla nowej partii.
+ * Puste pola DEC-18 nie są wysyłane, więc bez nich idzie `{}` jak dotąd.
+ */
+export async function createBatch(idempotencyKey: string, request: CreateBatchRequest = {}): Promise<CommandAccepted> {
+  const { data } = await api.post<CommandAccepted>('/batches', request, { headers: { 'Idempotency-Key': idempotencyKey } })
   return data
 }

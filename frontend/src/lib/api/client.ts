@@ -20,6 +20,11 @@ export function onUnauthorized(listener: UnauthorizedListener): () => void {
   return () => unauthorizedListeners.delete(listener)
 }
 
+/** Powiadamia sesję, że backend odrzucił token. Woła to klient HTTP, a w testach można wywołać wprost. */
+export function notifyUnauthorized(): void {
+  unauthorizedListeners.forEach((listener) => listener())
+}
+
 /** Zabiera token z pamięci, żeby kolejne żądania już go nie wysłały. */
 export function takeBearerToken(): string | null {
   const token = bearerToken
@@ -84,7 +89,7 @@ export function createApiClient(baseURL: string): AxiosInstance {
   client.interceptors.response.use(undefined, (error: unknown) => {
     const apiError = toApiError(error)
     const sentToken = error instanceof AxiosError && error.config?.headers?.has('Authorization')
-    if (apiError.status === 401 && sentToken) unauthorizedListeners.forEach((listener) => listener())
+    if (apiError.status === 401 && sentToken) notifyUnauthorized()
     return Promise.reject(apiError)
   })
   return client

@@ -44,6 +44,11 @@ const PROBLEMS: Record<string, CodeMessage> = {
   DEADLINE_EXPIRED: { title: 'Termin podpisu minął', tone: 'danger' },
   DEADLINE_TOO_FAR: { title: 'Termin podpisu jest zbyt odległy', tone: 'danger' },
   RATE_LIMITED: { title: 'Za dużo zapytań', hint: 'Odczekaj chwilę.', tone: 'warning' },
+  DEPENDENCY_UNAVAILABLE: {
+    title: 'Serwer chwilowo niedostępny',
+    hint: 'Backend nie może połączyć się z węzłem blockchain, IPFS albo bazą. Nic nie zostało zapisane ani potwierdzone, spróbuj za chwilę.',
+    tone: 'danger',
+  },
 }
 
 // failureCode polecenia (CommandStatus). Zgodne z kodami workera w backendzie.

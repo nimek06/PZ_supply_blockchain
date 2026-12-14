@@ -19,11 +19,13 @@ interface Props {
   renderEntryExtra?: (entry: HistoryEntry) => ReactNode
   /** Objaśnienie pod historią: skąd są dane i co strona sprawdza. */
   footnote?: ReactNode
+  /** Treść nad wpisami, np. podsumowanie weryfikacji wszystkich raportów. */
+  renderSummary?: (entries: HistoryEntry[]) => ReactNode
 }
 
 const DEFAULT_FOOTNOTE = 'Hash raportu pochodzi z blockchaina. Ten widok nie porównuje go z plikiem raportu w IPFS.'
 
-export function BatchHistory({ source, batchId, renderEntryExtra, footnote = DEFAULT_FOOTNOTE }: Props) {
+export function BatchHistory({ source, batchId, renderEntryExtra, renderSummary, footnote = DEFAULT_FOOTNOTE }: Props) {
   const query = useBatchHistory(source, batchId)
   const queryClient = useQueryClient()
   const restart = () => void queryClient.resetQueries({ queryKey: batchKeys.history(source, batchId), exact: true })
@@ -59,6 +61,7 @@ export function BatchHistory({ source, batchId, renderEntryExtra, footnote = DEF
             Serwer nie odczytał jeszcze najnowszych bloków. Ostatni odczytany blok: {projection.lastIndexedBlock}.
           </Alert>
         )}
+        {renderSummary?.(entries)}
         {entries.length === 0 ? (
           <p className="text-sm text-muted">Brak potwierdzonych etapów. Partia czeka na pierwszy raport stacji.</p>
         ) : (

@@ -1,7 +1,9 @@
-import type { Hex } from 'viem'
+import { keccak256, stringToBytes, type Hex } from 'viem'
+import type { HistoryEntry } from '../../lib/api/types'
 import { reportHash } from '../../lib/blockchain/reportHash'
 import { batchIdOf } from '../../lib/blockchain/typedData'
 import { GatewayError } from '../../lib/ipfs/gateway'
+import { STAGES } from './stages'
 
 // DANE DEMONSTRACYJNE: raporty stacji z prawdziwym hashem (JCS + Keccak), żeby paszport i panel QA
 // pokazywały w demo te same wyniki weryfikacji co na prawdziwym stosie.
@@ -35,10 +37,33 @@ function demoCid(hash: Hex): string {
 
 const GATEWAY = new Map<string, { gatewayCase: DemoGatewayCase; text: string }>()
 
+/**
+ * Dowolny dokument JSON w bramce demo (raport, `dppMetadata`, powód akcji serwisowej).
+ * Hash liczony jak w backendzie: keccak256(JCS). `tampered` podaje pod tym CID dokument zmieniony przez `tamper`.
+ */
+export function demoDocument(
+  doc: Record<string, unknown>,
+  { gatewayCase = 'ok', tamper }: { gatewayCase?: DemoGatewayCase; tamper?: (doc: Record<string, unknown>) => Record<string, unknown> } = {},
+): { hash: Hex; cid: string } {
+  const hash = reportHash(doc)
+  const cid = demoCid(hash)
+  const served = gatewayCase === 'tampered' ? (tamper ?? ((d) => ({ ...d, tampered: true })))(doc) : doc
+  GATEWAY.set(cid, { gatewayCase, text: gatewayCase === 'not-json' ? '<html>nie raport</html>' : JSON.stringify(served, null, 2) })
+  return { hash, cid }
+}
+
+export interface DemoReportOptions {
+  qaPassed?: boolean
+  timestamp?: number
+  gatewayCase?: DemoGatewayCase
+  /** Pomiary inne niż domyślne dla etapu, np. przystanek trasy z `lat`/`lng`. */
+  measurements?: Record<string, unknown>
+}
+
 export function demoReport(
   batchNumber: string,
   stageId: number,
-  { qaPassed = true, timestamp = DEMO_TIME_BASE, gatewayCase = 'ok' }: { qaPassed?: boolean; timestamp?: number; gatewayCase?: DemoGatewayCase } = {},
+  { qaPassed = true, timestamp = DEMO_TIME_BASE, gatewayCase = 'ok', measurements }: DemoReportOptions = {},
 ): DemoReport {
   const report = {
     schemaVersion: 1,
@@ -46,14 +71,48 @@ export function demoReport(
     stageId,
     stationAddress: DEMO_STATION,
     timestamp,
-    measurements: MEASUREMENTS[stageId]?.(qaPassed) ?? {},
+    measurements: measurements ?? MEASUREMENTS[stageId]?.(qaPassed) ?? {},
     qaPassed,
   }
-  const hash = reportHash(report)
-  const cid = demoCid(hash)
-  const served = gatewayCase === 'tampered' ? { ...report, qaPassed: !qaPassed } : report
-  GATEWAY.set(cid, { gatewayCase, text: gatewayCase === 'not-json' ? '<html>nie raport</html>' : JSON.stringify(served, null, 2) })
+  const { hash, cid } = demoDocument(report, { gatewayCase, tamper: (doc) => ({ ...doc, qaPassed: !qaPassed }) })
   return { report, reportHash: hash, cid }
+}
+
+export interface DemoEntryOptions extends Pick<DemoReportOptions, 'gatewayCase' | 'measurements'> {
+  confirmed?: boolean
+}
+
+/** Wpis historii z prawdziwym hashem raportu. Czas bloku wynika z numeru bloku (12 s na blok). */
+export function demoEntry(
+  batchNumber: string,
+  stageId: number,
+  outcome: HistoryEntry['outcome'],
+  blockNumber: number,
+  { confirmed = true, gatewayCase = 'ok', measurements }: DemoEntryOptions = {},
+): HistoryEntry {
+  const blockTimestamp = DEMO_TIME_BASE + blockNumber * 12
+  const { reportHash: hash, cid } = demoReport(batchNumber, stageId, {
+    qaPassed: outcome !== 'REJECTED',
+    timestamp: blockTimestamp - 30,
+    gatewayCase,
+    measurements,
+  })
+  return {
+    stageId,
+    stageCode: STAGES[stageId]?.code ?? 'PREPARATION',
+    outcome,
+    reportHash: hash,
+    cid,
+    station: DEMO_STATION,
+    qaOperator: stageId === 2 && outcome === 'COMPLETED' ? DEMO_QA_OPERATOR : null,
+    txHash: keccak256(stringToBytes(`${batchNumber}:${stageId}:${blockNumber}:tx`)),
+    blockNumber,
+    blockTimestamp,
+    txIndex: 0,
+    logIndex: 1,
+    confirmations: confirmed ? 1 : 0,
+    confirmed,
+  }
 }
 
 /** Bramka IPFS dla danych demo, z tymi samymi błędami co prawdziwa. */
