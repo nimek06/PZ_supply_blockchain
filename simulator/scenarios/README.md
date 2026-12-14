@@ -97,6 +97,36 @@ przebiegu na żywo. Uruchomienie: `scripts/run-two-keys.sh` (albo ręcznie z
 `--batch-number` i `--qa-key`). Plan bez sieci: `--dry-run` (wypisuje krok `approve`
 i `completed`).
 
+## Odporność i konkurencja (tydzień 7)
+
+Scenariusze awarii i konkurencji bazowego systemu `0..3` (bez zmian formatu kroku).
+Klucze/certyfikaty i adresy podaje CLI; pliki nie zawierają sekretów.
+
+| Scenariusz | Znaczenie |
+|---|---|
+| `ebike-certificate-invalid.yaml` | krok negatywny: certyfikat odrzucony przez backend (`403 CERTIFICATE_INVALID`). Uruchom z `--certificate shared/fixtures/station-certificate-expired.json` (wygasły) albo `-untrusted-issuer.json` (wystawca spoza allowlisty). Lokalny preflight nie sprawdza okna ważności ani allowlisty - odrzucenie pochodzi z API. |
+| `ebike-certificate-revoked.yaml` | krok negatywny: ważny certyfikat, ale stacja odwołana on-chain (`revokeStation`) -> `403`. Bez konkretnego `errorCode` (rozróżnienie kodów należy do backendu). |
+| `ebike-idempotent-retry.yaml` | retry tego samego zgłoszenia: uruchom z `--repeat-submit 10` (patrz niżej). |
+
+Nowe pole trybu uruchomienia (nie scenariusza): `--repeat-submit N` (domyślnie `1`).
+Dla każdego **dodatniego** kroku runner wysyła ten sam podpisany raport `N` razy
+**identycznymi bajtami** i wymaga jednego `commandId` (idempotencja po digescie; brak
+nonce - DEC-09). Inny `commandId` to błąd (`RunnerError`). To pokaz „10 ponowień = 1
+efekt”; krok negatywny nie jest ponawiany. `--dry-run` wypisuje liczbę ponowień.
+
+Uruchomienie na żywo (wymaga workera/relayera i indexera):
+
+```bash
+# 10x retry = 1 efekt (partia utworzona przez operatora)
+STATION_KEY=... CERTIFICATE=... VERIFYING_CONTRACT=0x... \
+  simulator/scripts/run-stage.sh --stage 0 --batch-number B-2026-0100   # bez retry
+# albo przez runner z --repeat-submit 10 (skrypt run-concurrency.sh robi to samo)
+```
+
+Skrypty `scripts/run-concurrency.sh` (dwie stacje równolegle + 10x retry) i
+`scripts/run-resilience.sh` (awaria Kubo/RPC + restart backendu) opisuje
+`scripts/README.md`. Podmianę raportu pokazuje `scripts/demo-tamper.sh`.
+
 ## Wynik W4-11 (2026-11-24)
 
 Sprawdzone na realnym stosie (Anvil 31337, Kubo, PostgreSQL) przez `run-vertical.sh`
