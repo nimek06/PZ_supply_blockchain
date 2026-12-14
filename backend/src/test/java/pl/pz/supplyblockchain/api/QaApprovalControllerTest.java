@@ -146,6 +146,18 @@ class QaApprovalControllerTest {
     }
 
     @Test
+    void missingQaInspectorRoleReturns403() throws Exception {
+        stubError(ErrorCode.ROLE_MISSING);
+
+        mockMvc.perform(post("/api/v1/qa/candidates/{id}/approval", COMMAND_ID)
+                        .header("Authorization", "Bearer token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(BODY))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ROLE_MISSING"));
+    }
+
+    @Test
     void unavailableRoleRegistryReturns503() throws Exception {
         stubError(ErrorCode.DEPENDENCY_UNAVAILABLE);
 

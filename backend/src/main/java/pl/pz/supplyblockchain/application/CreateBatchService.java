@@ -23,7 +23,7 @@ import pl.pz.supplyblockchain.domain.StageCommand;
 @Service
 public class CreateBatchService {
 
-    /** The request body is empty by contract, so the hash is stable across replays. */
+    /** Pre-DEC-18 rows were stored with this hash; they still replay with an empty body. */
     private static final String EMPTY_REQUEST_HASH = Hash.sha3String("");
 
     private final CommandRepository commandRepository;
@@ -45,16 +45,20 @@ public class CreateBatchService {
         this.clock = clock;
     }
 
-    public StageCommand create(String ownerAddress, String idempotencyKey) {
+    public StageCommand create(
+            String ownerAddress, String idempotencyKey, String requestFingerprint) {
         validateIdempotencyKey(idempotencyKey);
         roleService.requireOperator(ownerAddress);
         String owner = ownerAddress.toLowerCase(java.util.Locale.ROOT);
         DeploymentId deployment = chainProperties.deploymentId();
+        String requestHash = requestFingerprint == null
+                ? EMPTY_REQUEST_HASH
+                : Hash.sha3String(requestFingerprint);
 
         Optional<BatchIdempotency> existing =
                 commandRepository.findCreateBatchByIdempotency(deployment, owner, idempotencyKey);
         if (existing.isPresent()) {
-            return replay(existing.get());
+            return replay(existing.get(), requestHash);
         }
 
         BatchNumber batchNumber = batchNumberGenerator.next(deployment);
@@ -84,26 +88,26 @@ public class CreateBatchService {
 
         try {
             return commandRepository.saveNewCreateBatch(
-                    new NewCreateBatchCommand(deployment, command, idempotencyKey, EMPTY_REQUEST_HASH));
+                    new NewCreateBatchCommand(deployment, command, idempotencyKey, requestHash));
         } catch (DuplicateCommandException conflict) {
-            return resolveConcurrentConflict(deployment, owner, idempotencyKey);
+            return resolveConcurrentConflict(deployment, owner, idempotencyKey, requestHash);
         }
     }
 
     private StageCommand resolveConcurrentConflict(
-            DeploymentId deployment, String owner, String idempotencyKey) {
+            DeploymentId deployment, String owner, String idempotencyKey, String requestHash) {
         Optional<BatchIdempotency> existing =
                 commandRepository.findCreateBatchByIdempotency(deployment, owner, idempotencyKey);
         if (existing.isPresent()) {
-            return replay(existing.get());
+            return replay(existing.get(), requestHash);
         }
         throw new DomainException(
                 ErrorCode.IDEMPOTENCY_CONFLICT,
                 "a competing batch creation was accepted; retry the request");
     }
 
-    private static StageCommand replay(BatchIdempotency existing) {
-        if (!EMPTY_REQUEST_HASH.equalsIgnoreCase(existing.requestHash())) {
+    private static StageCommand replay(BatchIdempotency existing, String requestHash) {
+        if (!requestHash.equalsIgnoreCase(existing.requestHash())) {
             throw new DomainException(
                     ErrorCode.IDEMPOTENCY_CONFLICT,
                     "Idempotency-Key was already used with a different request");

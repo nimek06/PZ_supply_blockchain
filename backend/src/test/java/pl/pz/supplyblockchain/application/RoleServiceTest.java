@@ -50,4 +50,16 @@ class RoleServiceTest {
 
         service.requireQaInspector(address);
     }
+
+    @Test
+    void roleRevocationIsObservedWithoutCaching() {
+        when(registry.rolesOf(address))
+                .thenReturn(Set.of(Role.QA_INSPECTOR_ROLE))
+                .thenReturn(Set.of());
+
+        service.requireQaInspector(address);
+        assertThatThrownBy(() -> service.requireQaInspector(address))
+                .isInstanceOf(DomainException.class)
+                .satisfies(e -> assertThat(((DomainException) e).code()).isEqualTo(ErrorCode.ROLE_MISSING));
+    }
 }

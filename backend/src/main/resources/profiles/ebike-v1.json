@@ -31,6 +31,32 @@
         "labelsApplied": { "min": 0, "max": 10000 }
       },
       "qaRule": "LABELS_COMPLETE"
+    },
+    "4": {
+      "fields": {
+        "checkpointType": {
+          "type": "string",
+          "allowedValues": [
+            "FACTORY_DISPATCH",
+            "INTER_FACTORY_TRANSFER",
+            "PORT_ARRIVAL",
+            "CUSTOMS_CLEARED",
+            "WAREHOUSE_ARRIVAL",
+            "SHOP_DELIVERY"
+          ]
+        },
+        "location": { "type": "string" },
+        "countryCode": { "type": "string" },
+        "carrier": { "type": "string" },
+        "shipmentRef": { "type": "string" },
+        "sealIntact": { "type": "boolean" },
+        "delivered": { "type": "boolean" }
+      },
+      "optionalFields": {
+        "lat": { "type": "number" },
+        "lng": { "type": "number" }
+      },
+      "qaRule": "NONE"
     }
   }
 }

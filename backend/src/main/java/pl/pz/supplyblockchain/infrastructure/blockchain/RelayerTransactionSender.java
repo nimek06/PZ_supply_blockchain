@@ -153,6 +153,9 @@ public class RelayerTransactionSender {
                         effectiveApproval == null ? 0L : effectiveApproval.approvalDeadline(),
                         effectiveApproval == null ? "" : effectiveApproval.signature()));
             }
+            case LINK_COMPONENTS, RECALL_BATCH -> throw new RelayerTransactionException(
+                    false, "UNSUPPORTED_COMMAND",
+                    "the week-8 DEC-18 services are not implemented yet", null);
         };
     }
 

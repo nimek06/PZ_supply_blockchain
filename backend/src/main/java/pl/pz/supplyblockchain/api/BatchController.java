@@ -52,7 +52,10 @@ public class BatchController {
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody(required = false) CreateBatchRequest request) {
         String owner = authService.authenticateRequired(authorization);
-        StageCommand accepted = createBatchService.create(owner, idempotencyKey);
+        StageCommand accepted = createBatchService.create(
+                owner,
+                idempotencyKey,
+                request == null ? null : request.requestFingerprint());
         String statusUrl = "/api/v1/commands/" + accepted.id();
         return ResponseEntity.accepted()
                 .location(URI.create(statusUrl))

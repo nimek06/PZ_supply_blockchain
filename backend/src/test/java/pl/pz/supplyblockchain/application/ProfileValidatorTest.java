@@ -14,6 +14,10 @@ import tools.jackson.databind.json.JsonMapper;
 
 class ProfileValidatorTest {
 
+    private static final String DELIVERY_BATCH_ID =
+            "0xbd23cd342e8d6764ba34c70b9da72967ec708e76f1acf807f196c4557b5e635b";
+    private static final String STATION = "0x70997970c51812dc3a010c7d01b50e0d17dc79c8";
+
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final ProfileValidator validator = new ProfileValidator(mapper);
 
@@ -102,6 +106,123 @@ class ProfileValidatorTest {
         assertThatThrownBy(() -> validator.validate(report))
                 .isInstanceOf(DomainException.class)
                 .satisfies(e -> assertThat(((DomainException) e).code()).isEqualTo(ErrorCode.PROFILE_VIOLATION));
+    }
+
+    @Test
+    void acceptsValidDeliveryCheckpointWithOptionalCoordinates() {
+        TelemetryReport report = deliveryReport(true, 51.949, 4.025);
+
+        assertThatNoException().isThrownBy(() -> validator.validate(report));
+    }
+
+    @Test
+    void acceptsDeliveryCheckpointWithoutOptionalCoordinates() {
+        TelemetryReport report = deliveryReport(true, null, null);
+
+        assertThatNoException().isThrownBy(() -> validator.validate(report));
+    }
+
+    @Test
+    void deliveryQaPassedIsIndependentOfDeliveredAndSealIntact() {
+        TelemetryReport deliveredButQaFailed = new TelemetryReport(
+                1, DELIVERY_BATCH_ID, 4, STATION, 1800000000L,
+                deliveryMeasurements("SHOP_DELIVERY", true, true, 52.2297, 21.0122), false);
+
+        assertThatNoException().isThrownBy(() -> validator.validate(deliveredButQaFailed));
+    }
+
+    @Test
+    void rejectsDeliveryCheckpointMissingRequiredKey() {
+        java.util.Map<String, Object> measurements = deliveryMeasurements(
+                "PORT_ARRIVAL", true, false, 51.949, 4.025);
+        measurements.remove("shipmentRef");
+        TelemetryReport report = new TelemetryReport(
+                1, DELIVERY_BATCH_ID, 4, STATION, 1800000000L, measurements, true);
+
+        assertProfileViolation(report);
+    }
+
+    @Test
+    void rejectsDeliveryCheckpointWithUnknownKey() {
+        java.util.Map<String, Object> measurements = deliveryMeasurements(
+                "PORT_ARRIVAL", true, false, 51.949, 4.025);
+        measurements.put("extraField", 1L);
+        TelemetryReport report = new TelemetryReport(
+                1, DELIVERY_BATCH_ID, 4, STATION, 1800000000L, measurements, true);
+
+        assertProfileViolation(report);
+    }
+
+    @Test
+    void rejectsDeliveryCheckpointOutsideAllowedEnum() {
+        TelemetryReport report = new TelemetryReport(
+                1, DELIVERY_BATCH_ID, 4, STATION, 1800000000L,
+                deliveryMeasurements("UNKNOWN_STOP", true, false, 51.949, 4.025), true);
+
+        assertProfileViolation(report);
+    }
+
+    @Test
+    void rejectsDeliveryCheckpointWithWrongScalarType() {
+        java.util.Map<String, Object> measurements = deliveryMeasurements(
+                "PORT_ARRIVAL", true, false, 51.949, 4.025);
+        measurements.put("sealIntact", "true");
+        TelemetryReport report = new TelemetryReport(
+                1, DELIVERY_BATCH_ID, 4, STATION, 1800000000L, measurements, true);
+
+        assertProfileViolation(report);
+    }
+
+    @Test
+    void rejectsDeliveryCoordinatesThatAreNotNumbers() {
+        TelemetryReport report = new TelemetryReport(
+                1, DELIVERY_BATCH_ID, 4, STATION, 1800000000L,
+                deliveryMeasurements("PORT_ARRIVAL", true, false, "51.949", 4.025), true);
+
+        assertProfileViolation(report);
+    }
+
+    @Test
+    void rejectsNonIntegerMeasurementsForFrozenStagesZeroToThree() {
+        assertThatThrownBy(() -> new TelemetryReport(
+                1, DELIVERY_BATCH_ID, 0, STATION, 1800000000L,
+                java.util.Map.of(
+                        "checklistItemsTotal", 12L,
+                        "checklistItemsPassed", 12.5),
+                true))
+                .isInstanceOf(DomainException.class)
+                .satisfies(e -> assertThat(((DomainException) e).code()).isEqualTo(ErrorCode.SCHEMA_VIOLATION));
+    }
+
+    private void assertProfileViolation(TelemetryReport report) {
+        assertThatThrownBy(() -> validator.validate(report))
+                .isInstanceOf(DomainException.class)
+                .satisfies(e -> assertThat(((DomainException) e).code()).isEqualTo(ErrorCode.PROFILE_VIOLATION));
+    }
+
+    private static TelemetryReport deliveryReport(boolean qaPassed, Double lat, Double lng) {
+        return new TelemetryReport(
+                1, DELIVERY_BATCH_ID, 4, STATION, 1800000000L,
+                deliveryMeasurements("PORT_ARRIVAL", true, false, lat, lng), qaPassed);
+    }
+
+    private static java.util.Map<String, Object> deliveryMeasurements(
+            String checkpointType, boolean sealIntact, boolean delivered, Object lat, Object lng) {
+        java.util.Map<String, Object> measurements = new java.util.LinkedHashMap<>();
+        measurements.put("checkpointType", checkpointType);
+        measurements.put("location", "Port of Rotterdam, Terminal Maasvlakte II");
+        measurements.put("countryCode", "NL");
+        measurements.put("carrier", "Maersk Line");
+        measurements.put("shipmentRef", "MSKU-2026-88421");
+        measurements.put("sealIntact", sealIntact);
+        measurements.put("delivered", delivered);
+        if (lat != null) {
+            measurements.put("lat", lat);
+        }
+        if (lng != null) {
+            measurements.put("lng", lng);
+        }
+        return measurements;
     }
 
     private TelemetryReport loadReport(String resource) throws Exception {

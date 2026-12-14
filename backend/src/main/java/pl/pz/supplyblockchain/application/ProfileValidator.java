@@ -2,6 +2,8 @@ package pl.pz.supplyblockchain.application;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
@@ -30,26 +32,89 @@ public class ProfileValidator {
         if (profile == null) {
             throw new DomainException(ErrorCode.PROFILE_VIOLATION, "no measurement profile for stage");
         }
-        Map<String, Long> measurements = report.measurements();
+        Map<String, Object> measurements = report.measurements();
         if (measurements == null || measurements.isEmpty()) {
             throw new DomainException(ErrorCode.PROFILE_VIOLATION, "measurements are required by the profile");
         }
-        if (!measurements.keySet().equals(profile.fields().keySet())) {
-            throw new DomainException(ErrorCode.PROFILE_VIOLATION,
-                    "measurements must contain exactly the profile fields");
-        }
-        for (Map.Entry<String, Long> entry : measurements.entrySet()) {
-            Long value = entry.getValue();
-            FieldRule rule = profile.fields().get(entry.getKey());
-            if (value == null || value < rule.min() || value > rule.max()) {
-                throw new DomainException(ErrorCode.PROFILE_VIOLATION,
-                        "measurement " + entry.getKey() + " is outside the profile range");
+        Map<String, FieldRule> required = profile.fields() == null ? Map.of() : profile.fields();
+        Map<String, FieldRule> optional = profile.optionalFields() == null ? Map.of() : profile.optionalFields();
+
+        for (String key : measurements.keySet()) {
+            if (!required.containsKey(key) && !optional.containsKey(key)) {
+                throw new DomainException(
+                        ErrorCode.PROFILE_VIOLATION, "measurement " + key + " is not part of the profile");
             }
         }
-        boolean measurementsPass = evaluate(profile.qaRule(), measurements);
+        for (String key : required.keySet()) {
+            if (!measurements.containsKey(key)) {
+                throw new DomainException(
+                        ErrorCode.PROFILE_VIOLATION, "measurement " + key + " is required by the profile");
+            }
+        }
+        for (Map.Entry<String, Object> entry : measurements.entrySet()) {
+            FieldRule rule = required.containsKey(entry.getKey())
+                    ? required.get(entry.getKey())
+                    : optional.get(entry.getKey());
+            validateValue(entry.getKey(), entry.getValue(), rule);
+        }
+
+        if (profile.qaRule() == null || "NONE".equals(profile.qaRule())) {
+            return;
+        }
+        Map<String, Long> integerValues = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : measurements.entrySet()) {
+            integerValues.put(entry.getKey(), ((Number) entry.getValue()).longValue());
+        }
+        boolean measurementsPass = evaluate(profile.qaRule(), integerValues);
         if (report.qaPassed() != measurementsPass) {
             throw new DomainException(ErrorCode.PROFILE_VIOLATION,
                     "qaPassed is inconsistent with the measurement profile");
+        }
+    }
+
+    private static void validateValue(String key, Object value, FieldRule rule) {
+        String type = rule.type() == null ? "integer" : rule.type();
+        switch (type) {
+            case "integer" -> {
+                if (!(value instanceof Long) && !(value instanceof Integer)) {
+                    throw new DomainException(
+                            ErrorCode.PROFILE_VIOLATION, "measurement " + key + " must be an integer");
+                }
+                long number = ((Number) value).longValue();
+                if ((rule.min() != null && number < rule.min())
+                        || (rule.max() != null && number > rule.max())) {
+                    throw new DomainException(
+                            ErrorCode.PROFILE_VIOLATION,
+                            "measurement " + key + " is outside the profile range");
+                }
+            }
+            case "number" -> {
+                if (!(value instanceof Number number) || !Double.isFinite(number.doubleValue())) {
+                    throw new DomainException(
+                            ErrorCode.PROFILE_VIOLATION, "measurement " + key + " must be a number");
+                }
+            }
+            case "string" -> {
+                if (!(value instanceof String)) {
+                    throw new DomainException(
+                            ErrorCode.PROFILE_VIOLATION, "measurement " + key + " must be a string");
+                }
+            }
+            case "boolean" -> {
+                if (!(value instanceof Boolean)) {
+                    throw new DomainException(
+                            ErrorCode.PROFILE_VIOLATION, "measurement " + key + " must be a boolean");
+                }
+            }
+            default -> throw new DomainException(
+                    ErrorCode.PROFILE_VIOLATION, "unknown profile field type " + type);
+        }
+        List<String> allowedValues = rule.allowedValues();
+        if (allowedValues != null && !allowedValues.isEmpty()) {
+            if (!(value instanceof String string) || !allowedValues.contains(string)) {
+                throw new DomainException(
+                        ErrorCode.PROFILE_VIOLATION, "measurement " + key + " is not an allowed value");
+            }
         }
     }
 
@@ -74,9 +139,12 @@ public class ProfileValidator {
     private record ProfileDocument(Map<String, StageProfile> profiles) {
     }
 
-    private record StageProfile(Map<String, FieldRule> fields, String qaRule) {
+    private record StageProfile(
+            Map<String, FieldRule> fields,
+            Map<String, FieldRule> optionalFields,
+            String qaRule) {
     }
 
-    private record FieldRule(long min, long max) {
+    private record FieldRule(Long min, Long max, String type, List<String> allowedValues) {
     }
 }
