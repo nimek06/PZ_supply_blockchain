@@ -34,6 +34,20 @@ step() { echo; echo "===== $* ====="; }
 
 simulator() { ( cd "$SIMULATOR_DIR" && .venv/bin/python -m supply_chain_simulator "$@" ); }
 
+# Po utworzeniu partii trzeba poczekać, aż indexer pokaże projekcję (nextStage=0).
+# Bez tego zgłoszenie etapu trafia do backendu, zanim partia istnieje w projekcji,
+# i worker kończy polecenie FAILED z `BATCH_NOT_FOUND` (nie jest to błąd podpisu).
+wait_for_batch() {
+  local batch_number="$1" attempts="${2:-60}" next_stage
+  for _ in $(seq 1 "$attempts"); do
+    next_stage="$(curl -sS "$BACKEND_URL/api/v1/batch-numbers/$batch_number" 2>/dev/null \
+      | jq -r '.nextStage // "nil"' 2>/dev/null || echo nil)"
+    [ "$next_stage" = "0" ] && return 0
+    sleep 1
+  done
+  fail "partia $batch_number nie pojawiła się w projekcji (nextStage=0)"
+}
+
 [ -n "$VERIFYING_CONTRACT" ] || fail "ustaw VERIFYING_CONTRACT (adres z shared/deployments/)"
 [ -n "$STATION_KEY" ] || fail "ustaw STATION_KEY (plik klucza stacji 0600)"
 [ -n "$CERTIFICATE" ] || fail "ustaw CERTIFICATE (plik certyfikatu stacji)"
@@ -71,6 +85,7 @@ curl -fsS "$BACKEND_URL/actuator/health" >/dev/null || fail "backend nie odpowia
 step "1/2 ${RETRY_COUNT}x retry identycznego zgłoszenia (jedno commandId)"
 BN_RETRY="$(BACKEND_URL="$BACKEND_URL" "$SIMULATOR_DIR/scripts/create-batch.sh")"
 echo "partia retry: $BN_RETRY"
+wait_for_batch "$BN_RETRY"
 simulator --scenario scenarios/ebike-idempotent-retry.yaml --batch-number "$BN_RETRY" \
   --repeat-submit "$RETRY_COUNT" "${run_args[@]}"
 retry_id="$(curl -sS "$BACKEND_URL/api/v1/batch-numbers/$BN_RETRY" | jq -r .batchId)"
@@ -82,6 +97,8 @@ step "2/2 dwie partie, dwie stacje równolegle (jeden relayer)"
 BN_A="$(BACKEND_URL="$BACKEND_URL" "$SIMULATOR_DIR/scripts/create-batch.sh")"
 BN_B="$(BACKEND_URL="$BACKEND_URL" "$SIMULATOR_DIR/scripts/create-batch.sh")"
 echo "partie: $BN_A, $BN_B"
+wait_for_batch "$BN_A"
+wait_for_batch "$BN_B"
 
 log_a="$(mktemp)"; log_b="$(mktemp)"
 simulator --scenario scenarios/ebike-stage-0.yaml --batch-number "$BN_A" "${run_args[@]}" >"$log_a" 2>&1 &

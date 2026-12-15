@@ -109,16 +109,23 @@ działającym stosie.
   retry tego samego zgłoszenia identycznymi bajtami -> jedno `commandId` i jeden wpis
   historii (`--repeat-submit`); (2) dwie partie, dwie stacje równolegle przez jeden
   relayer -> brak kolizji nonce (różne `txHash` etapu 0). `--dry-run` bez sieci.
+  **Potwierdzone na żywo 2026-12-14** (Anvil/Kubo/PostgreSQL).
   ```bash
   STATION_KEY=... CERTIFICATE=... VERIFYING_CONTRACT=0x... simulator/scripts/run-concurrency.sh
   ```
-- `run-resilience.sh` — odporność na awarie: zatrzymany RPC (Anvil) -> projekcja
-  `stale=true` albo `503` (jawnie, bez pozornego sukcesu); zatrzymane Kubo -> etap się
-  nie potwierdza; restart backendu -> historia partii niezmieniona. Wymaga backendu
-  uruchomionego przez `backend/scripts/local-e2e/start-backend.sh` (skrypt go restartuje).
+- `run-resilience.sh` — odporność na awarie: wstrzymany RPC (Anvil) -> jawny `stale=true`
+  albo `503`; wstrzymane Kubo -> etap się nie potwierdza; restart backendu -> historia
+  partii niezmieniona. **Potwierdzone na żywo 2026-12-14** (z jawnym ostrzeżeniem: przy
+  wstrzymanym RPC backend zwraca `200` bez `stale=true` — luka do naprawy, W7-04/W7-05).
+  Awarię symulujemy przez `docker compose pause/unpause` (zachowuje stan łańcucha;
+  `stop/start` resetuje Anvil i kasuje projekcje). Wymaga backendu uruchomionego przez
+  `backend/scripts/local-e2e/start-backend.sh` (skrypt go restartuje).
   ```bash
   STATION_KEY=... CERTIFICATE=... VERIFYING_CONTRACT=0x... simulator/scripts/run-resilience.sh
   ```
+
+Oba skrypty po utworzeniu partii czekają na publiczną projekcję (`nextStage=0`) przed
+zgłoszeniem etapu — bez tego worker kończy polecenie `FAILED BATCH_NOT_FOUND`.
 - `demo-tamper.sh` — **Live Tamper Demo**: podmienia jedną wartość w raporcie etapu i
   pokazuje w przeglądarce alarm `HASH MISMATCH`. CID jest adresowany treścią, więc
   skrypt uruchamia lokalną bramkę (proxy do bramki Kubo), która dla jednego CID zwraca
