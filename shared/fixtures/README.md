@@ -71,3 +71,18 @@ dodatkowe podpisane warianty negatywne:
 użyj ważnego fixture'u i skonfiguruj stub `getStation` (odwołana stacja / inny adres lub `stationId`).
 Generuje je `python -m supply_chain_simulator --export-certificate-negatives`; odtwarzalność
 sprawdza `tests/test_certificate_negatives.py`.
+
+**Stan 2026-12-15 (DEC-18, tydzień 7):** dwa nowe fixture'y dla logistyki i etapu 4:
+
+- `station-certificate-all-stages.json` — certyfikat stacji z maską wszystkich etapów
+  (`allowedStageIds [0,1,2,3,4]`, `stageMask 31`); ten sam wystawca (Anvil #0), `stationId`
+  i adres stacji co w bazowym. Wymagany, bo `report-delivery-stage4.json` podpisuje etap 4.
+- `report-delivery-stage4.json` — poprawny raport dostawy (etap 4, profil `profileDeliveryV1`):
+  przystanek `SHOP_DELIVERY`, `delivered=true`, `lat`/`lng`, podpis stacji Anvil #1 i blok
+  `submission` (`stationCertificateId` = certyfikat wszystkich etapów). Oczekiwane `202`
+  i `outcome=ACCEPTED` (`expectedOutcome`).
+
+Generuje je `python -m supply_chain_simulator --export-dec18-fixtures`; odtwarzalność
+sprawdza `tests/test_dec18_fixtures.py`. `station-certificate.schema.json` dopuszcza teraz
+`allowedStageIds` `0..4` (DEC-18). **Uwaga (zmiana integracyjna):** rozszerzenie schematu
+certyfikatu dotyczy weryfikatorów Javy (Osoba 2) i TS (Osoba 3) — do potwierdzenia.

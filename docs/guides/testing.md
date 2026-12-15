@@ -103,6 +103,64 @@ przypadki niewykonane nie są oznaczane jako zaliczone.
 `--dry-run` i tryb accept-only **nie są** dowodem E2E; dowodem jest `nextStage`/
 `completed` z publicznej projekcji po potwierdzonym etapie.
 
+## Wyniki tygodnia 7 (odporność, konkurencja, reorg, Live Tamper)
+
+Zakres tygodnia 7 (T027): restart workera, awarie Kubo/RPC, konkurencja (dwie stacje,
+10× retry), macierz reorgów, macierz auth/uprawnień i Live Tamper (`HASH MISMATCH`).
+Autorzy uruchamiają testy swojego modułu; przypadki niewykonane nie są oznaczane jako
+zaliczone. Stan na 2026-12-14.
+
+**Simulator (Osoba 4) - ZROBIONE 2026-12-14.** `cd simulator && .venv/bin/python -m pytest`
+= **455 passed, 1 skipped** (było 448+1). Nowe/rozszerzone testy:
+
+| Obszar | Test | Co sprawdza |
+|---|---|---|
+| `test_runner.py` | `submit_repeats` (`--repeat-submit`) | N identycznych zgłoszeń = jedno `commandId`; inny `commandId` → `RunnerError`; walidacja `submit_repeats >= 1` |
+| `test_scenario.py` | nowe scenariusze | ładują się i mają oczekiwane kroki (`403 CERTIFICATE_INVALID`, retry) |
+| `test_cli_scenario.py` | `--repeat-submit` w `--dry-run` | plan zawiera liczbę ponowień; `0` → błąd użycia |
+
+**Simulator - W7-11 (modele DEC-18, 2026-12-15).** `cd simulator && .venv/bin/python -m pytest`
+= **477 passed, 1 skipped** (było 455+1; +22). Zaktualizowano modele/generatory/walidator
+i klienta pod schemat `W7-06` (gałąź `origin/mikolaj/week7+8`): `profiles.py` czyta nową
+strukturę `allOf` (`anyOf` produkcja / `IN_TRANSIT`) i profil `profileDeliveryV1`;
+`models.py` dodaje `DeliveryReport` i etap 4 (`StageId` 0..4 dla podpisu, `ProductionStageId`
+0..3 dla `Report`); `telemetry.py` generator dostawy; `client.py` `create_batch` (DEC-18:
+`productType`/`componentBatchIds`/`dppMetadata`), `link_components`, `recall_batch`;
+fixture'y DEC-18 (`station-certificate-all-stages.json`, `report-delivery-stage4.json`) +
+`--export-dec18-fixtures`. Testy `0..3` zachowane; nowe: `test_delivery.py`,
+`test_dec18_fixtures.py` i rozszerzony `test_client.py`. **Uwaga (zmiana integracyjna):**
+`shared/schemas/station-certificate.schema.json` rozszerzono o `allowedStageIds 0..4` —
+dotyczy weryfikatorów Javy (Osoba 2) i TS (Osoba 3), do potwierdzenia.
+
+**Skrypty symulatora (Osoba 4) - ZROBIONE i POTWIERDZONE NA ŻYWO 2026-12-14.**
+`bash -n` i `--dry-run` wszystkich skryptów przechodzą. Przebieg na żywo na realnym stosie
+(Anvil 31337 + Kubo + PostgreSQL, backend z workerem/relayerem i indexerem, harness
+`backend/scripts/local-e2e/`):
+
+- `run-concurrency.sh` — **PASS**: 10× retry identycznych bajtów = 1 wpis historii
+  (`nextStage=1`); dwie partie/dwie stacje równolegle → oba `nextStage=1`, **różne `txHash`**
+  (brak kolizji nonce).
+- `run-resilience.sh` — **PASS (z jawnym ostrzeżeniem)**: Kubo wstrzymane → etap się nie
+  potwierdza (bez pozornego sukcesu); restart backendu → historia partii niezmieniona.
+  **Luka:** przy wstrzymanym RPC (Anvil) `GET /batch-numbers/{n}` zwraca `200` **bez**
+  `stale=true` (pozorny sukces) — do naprawy w W7-04/W7-05 (Mikołaj).
+
+| Przypadek | Moduł | Status |
+|---|---|---|
+| 10× retry identycznych bajtów = 1 efekt | simulator (`run-concurrency.sh`) | **PASS live 2026-12-14** |
+| dwie stacje równolegle, brak kolizji nonce | simulator (`run-concurrency.sh`) | **PASS live 2026-12-14** (różne `txHash`) |
+| Kubo wstrzymane → brak potwierdzenia (bez pozornego sukcesu) | simulator (`run-resilience.sh`) | **PASS live 2026-12-14** |
+| restart backendu bez utraty stanu | simulator (`run-resilience.sh`) | **PASS live 2026-12-14** |
+| RPC wstrzymane → jawny `stale=true`/`503` | backend (`run-resilience.sh`) | **LUKA** — `200` bez `stale` (W7-04/W7-05) |
+| Live Tamper `HASH MISMATCH` | simulator (`demo-tamper.sh`) + frontend | skrypt i panel gotowe; przebieg wspólny do wykonania |
+| reorg płytki/głęboki, etap 2, `StageRejected`, `CURSOR_STALE` | contracts + backend | w `main` (PR #25/#26, Adam); odbiór wspólny do potwierdzenia |
+| restart workera, konkurencja nonce, macierz auth (`401`/`403`), migracje `V1..V9` | backend | **otwarte** - W7-04/W7-05 (Mikołaj) |
+| OpenAPI/`telemetry.schema.json`/`profileDeliveryV1`, modele Python DEC-18 | shared + simulator | **otwarte** - W7-06 (Mikołaj) blokuje W7-11 |
+
+`--dry-run` i tryb accept-only **nie są** dowodem E2E; dowodem jest `nextStage`/
+`completed` z publicznej projekcji po potwierdzonym etapie (a dla tamper: wynik
+weryfikacji hasha w paszporcie).
+
 ## Dodatkowe jednorazowe demo kontraktu Amoy (T029, tydzień 9)
 
 To osobny pokaz, nie warunek lokalnego odbioru powyżej ani test w CI.

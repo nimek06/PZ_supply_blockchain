@@ -1,0 +1,20 @@
+scenarioVersion: 1
+name: ebike-certificate-invalid
+description: >-
+  Krok negatywny (tydzień 7): zgłoszenie etapu 0 z certyfikatem, który backend
+  odrzuca jako `403 CERTIFICATE_INVALID`. Uruchom z `--certificate` wskazującym
+  wariant negatywny z `shared/fixtures/`: `station-certificate-expired.json`
+  (wygasły) albo `station-certificate-untrusted-issuer.json` (wystawca spoza
+  allowlisty). Lokalny preflight (`assert_station_ready`) nie sprawdza okna
+  ważności ani allowlisty wystawców (to rola backendu i rejestru on-chain), więc
+  odrzucenie pochodzi z API. Numer partii podaj przez `--batch-number`.
+batchNumber: B-2026-0001
+station:
+  reference: ST-001
+seed: 20261214
+startStage: 0
+steps:
+  - stageId: 0
+    expect:
+      httpStatus: 403
+      errorCode: CERTIFICATE_INVALID

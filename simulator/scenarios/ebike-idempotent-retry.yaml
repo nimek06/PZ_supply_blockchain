@@ -1,0 +1,19 @@
+scenarioVersion: 1
+name: ebike-idempotent-retry
+description: >-
+  Retry tego samego zgłoszenia (tydzień 7): uruchom z `--repeat-submit 10`.
+  Runner wysyła ten sam podpisany raport etapu 0 dziesięć razy **identycznymi
+  bajtami** i wymaga jednego `commandId` (idempotencja po digescie; brak nonce -
+  DEC-09). To pokaz „10 ponowień = 1 efekt”. Po przyjęciu runner czeka, aż
+  publiczna projekcja pokaże `nextStage=1`; wymaga workera/relayera i indexera.
+  Numer partii podaj przez `--batch-number`.
+batchNumber: B-2026-0001
+station:
+  reference: ST-001
+seed: 20261214
+startStage: 0
+steps:
+  - stageId: 0
+    expect:
+      httpStatus: 202
+      nextStage: 1

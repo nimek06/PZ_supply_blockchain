@@ -353,3 +353,22 @@ def test_shipped_negative_approval_scenarios_load() -> None:
     assert two.steps[0].approve[1].expect.errorCode == "APPROVAL_CONFLICT"
     expired = load_scenario(directory / "ebike-approval-expired.yaml")
     assert expired.steps[0].approve[0].expect.httpStatus == 410
+
+
+# --- odporność i konkurencja (tydzień 7) --------------------------------------
+
+
+def test_shipped_certificate_scenarios_load() -> None:
+    directory = default_scenarios_directory()
+    invalid = load_scenario(directory / "ebike-certificate-invalid.yaml")
+    assert invalid.steps[0].expect.httpStatus == 403
+    assert invalid.steps[0].expect.errorCode == "CERTIFICATE_INVALID"
+    revoked = load_scenario(directory / "ebike-certificate-revoked.yaml")
+    assert revoked.steps[0].expect.httpStatus == 403
+    assert revoked.steps[0].expect.errorCode is None
+
+
+def test_shipped_idempotent_retry_scenario_loads() -> None:
+    scenario = load_scenario(default_scenarios_directory() / "ebike-idempotent-retry.yaml")
+    assert [step.stageId for step in scenario.steps] == [0]
+    assert scenario.steps[0].expect.nextStage == 1

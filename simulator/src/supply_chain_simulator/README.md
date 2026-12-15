@@ -79,3 +79,27 @@ podaje `--qa-key` (drugi operator: `--qa-key-alt`), a komenda `--approve-candida
 `approve` (lista podejść, `primary`/`secondary`) oraz `action: resume` dla ponowienia
 po `FAILED`/`REJECTED`. Klucz QA nigdy nie jest kluczem stacji i nigdy nie trafia do
 repozytorium; w testach to publiczne klucze deweloperskie Anvil #1 (stacja) i #2 (QA).
+
+Odporność i konkurencja (tydzień 7, W7-10): `runner.py` ma `submit_repeats` (CLI
+`--repeat-submit N`) - dla każdego dodatniego kroku wysyła ten sam podpisany raport `N`
+razy identycznymi bajtami i wymaga jednego `commandId` (idempotencja po digescie, brak
+nonce); inny `commandId` to `RunnerError`, a krok negatywny nie jest ponawiany. Nowe
+scenariusze: `ebike-certificate-invalid.yaml` i `ebike-certificate-revoked.yaml` (kroki
+negatywne certyfikatu, `403`) oraz `ebike-idempotent-retry.yaml` (retry). Skrypty
+`scripts/run-concurrency.sh` (dwie stacje równolegle + 10x retry),
+`scripts/run-resilience.sh` (awaria Kubo/RPC, restart backendu) i
+`scripts/demo-tamper.sh` (Live Tamper Demo: lokalna bramka podmienia raport dla jednego
+CID, paszport pokazuje `HASH MISMATCH`) opisuje `scripts/README.md`.
+
+DEC-18 (tydzień 7, W7-11): modele/generatory/walidator pod schemat z `W7-06`.
+`models.py` ma `DELIVERY_STAGE = 4`, `StageId` (0..4, do scenariuszy i podpisu) oraz
+`ProductionStageId` (0..3, dla `Report`); raport dostawy to osobny `DeliveryReport`
+(pomiary mieszane: tekst/bool/liczby). `profiles.py` czyta nową strukturę `allOf`
+(`anyOf` produkcja albo checkpoint `IN_TRANSIT`) i wystawia `load_profiles()` (tylko
+`0..3`, profile całkowite) oraz `load_delivery_profile()`/`validate_delivery_measurements`
+(`profileDeliveryV1`: `checkpointType`, teksty, `sealIntact`/`delivered`, opcjonalne
+`lat`/`lng`). `telemetry.py` dodaje `generate_delivery_report` (etap 4 i checkpointy
+`IN_TRANSIT`). `client.py`: `create_batch` przyjmuje `productType`/`componentBatchIds`/
+`dppMetadata`, a nowe `link_components` i `recall_batch` obsługują DEC-18 (`202` +
+`Idempotency-Key`). `vector.py` + CLI `--export-dec18-fixtures` generują fixture'y
+`station-certificate-all-stages.json` (stageMask 31) i `report-delivery-stage4.json`.

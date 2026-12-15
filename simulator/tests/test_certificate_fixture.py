@@ -161,7 +161,7 @@ def invalid_certificate(fixture: dict, case: str) -> dict:
         "short-signature": lambda: envelope.update(signature="0x" + "11" * 64),
         "empty-stage-ids": lambda: payload.update(allowedStageIds=[]),
         "duplicate-stage-ids": lambda: payload.update(allowedStageIds=[0, 0]),
-        "stage-out-of-range": lambda: payload.update(allowedStageIds=[0, 4]),
+        "stage-out-of-range": lambda: payload.update(allowedStageIds=[0, 5]),
         "chain-id-zero": lambda: payload.update(chainId=0),
         "issued-at-as-string": lambda: payload.update(issuedAt="1800000000"),
         "schema-version-two": lambda: payload.update(schemaVersion=2),
