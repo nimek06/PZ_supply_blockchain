@@ -147,9 +147,23 @@ class Eip712StationCertificateVerifierTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {-1, 4, 31})
+    @ValueSource(ints = {-1, 5, 31})
     void stageOutsideTheProtocolIsNotAllowed(int stageId) {
         assertThat(verifier().verifyForReport(json(), STATION, stageId).reason()).isEqualTo(Reason.STAGE_NOT_ALLOWED);
+    }
+
+    @Test
+    void certificateWithAllStagesAllowsDeliveryStage4() throws IOException {
+        JsonNode allStages = loadFixture("station-certificate-all-stages.json");
+        registry.register(STATION, new StationRegistration(true, STATION_ID, EXPIRES_AT, 31));
+        String json = write((ObjectNode) allStages.get("certificate"));
+
+        StationIdentityVerification result = verifier().verifyForReport(json, STATION, 4);
+
+        assertThat(result.accepted()).isTrue();
+        assertThat(result.reason()).isEqualTo(Reason.OK);
+        assertThat(result.payload().allowedStageIds()).containsExactly(0, 1, 2, 3, 4);
+        assertThat((long) result.payload().stageMask()).isEqualTo(31L);
     }
 
     @Test
@@ -395,7 +409,7 @@ class Eip712StationCertificateVerifierTest {
                 malformed("allowedStageIds empty", c -> write(p(c).set("allowedStageIds", MAPPER.createArrayNode()), c)),
                 malformed("allowedStageIds unsorted", c -> write(p(c).set("allowedStageIds", ids(1, 0)), c)),
                 malformed("allowedStageIds duplicate", c -> write(p(c).set("allowedStageIds", ids(0, 0)), c)),
-                malformed("allowedStageIds 4", c -> write(p(c).set("allowedStageIds", ids(0, 4)), c)),
+                malformed("allowedStageIds 5", c -> write(p(c).set("allowedStageIds", ids(0, 5)), c)),
                 malformed("allowedStageIds negative", c -> write(p(c).set("allowedStageIds", ids(-1, 0)), c)),
                 malformed("allowedStageIds not array", c -> write(p(c).put("allowedStageIds", 15), c)));
     }
