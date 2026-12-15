@@ -36,6 +36,9 @@ class FlywayMigrationIT {
         int sendRejected = columnCount(jdbc, "transaction_attempts", "send_rejected_at");
         int dppHash = columnCount(jdbc, "batch_projections", "dpp_metadata_hash");
         int retryCount = columnCount(jdbc, "commands", "retry_count");
+        Integer migrationVersion = jdbc.queryForObject(
+                "SELECT max(CAST(version AS INTEGER)) FROM flyway_schema_history WHERE success = TRUE",
+                Integer.class);
 
         assertThat(commands).isEqualTo(1);
         assertThat(challenges).isEqualTo(1);
@@ -44,6 +47,7 @@ class FlywayMigrationIT {
         assertThat(sendRejected).isEqualTo(1);
         assertThat(dppHash).isEqualTo(1);
         assertThat(retryCount).isEqualTo(1);
+        assertThat(migrationVersion).isEqualTo(12);
     }
 
     private static int columnCount(JdbcTemplate jdbc, String table, String column) {

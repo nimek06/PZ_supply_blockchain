@@ -88,7 +88,7 @@ class BatchControllerTest {
                 Instant.ofEpochSecond(1800000000L), Instant.ofEpochSecond(1800000000L));
 
         when(authService.authenticateRequired(any())).thenReturn(operator);
-        when(createBatchService.create(any(), any(), any())).thenReturn(accepted);
+        when(createBatchService.create(any(), any(), any(pl.pz.supplyblockchain.application.commands.CreateBatchCommand.class))).thenReturn(accepted);
 
         mockMvc.perform(post("/api/v1/batches")
                         .header("Authorization", "Bearer token")
@@ -119,7 +119,7 @@ class BatchControllerTest {
     @Test
     void createBatchWithoutIdempotencyKeyReturns400() throws Exception {
         when(authService.authenticateRequired(any())).thenReturn(operator);
-        when(createBatchService.create(any(), any(), any())).thenThrow(
+        when(createBatchService.create(any(), any(), any(pl.pz.supplyblockchain.application.commands.CreateBatchCommand.class))).thenThrow(
                 new DomainException(ErrorCode.INVALID_REQUEST, "Idempotency-Key header is required"));
 
         mockMvc.perform(post("/api/v1/batches")
@@ -153,7 +153,7 @@ class BatchControllerTest {
                 Instant.ofEpochSecond(1800000000L), Instant.ofEpochSecond(1800000000L));
 
         when(authService.authenticateRequired(any())).thenReturn(operator);
-        when(createBatchService.create(any(), any(), any())).thenReturn(accepted);
+        when(createBatchService.create(any(), any(), any(pl.pz.supplyblockchain.application.commands.CreateBatchCommand.class))).thenReturn(accepted);
 
         String path = "/api/v1/batches";
         String body = "{}";

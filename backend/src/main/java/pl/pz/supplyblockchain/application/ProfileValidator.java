@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 import pl.pz.supplyblockchain.domain.DomainException;
@@ -14,6 +15,10 @@ import tools.jackson.databind.ObjectMapper;
 
 @Component
 public class ProfileValidator {
+
+    private static final Set<String> DELIVERY_KEYS = Set.of(
+            "checkpointType", "location", "countryCode", "carrier", "shipmentRef",
+            "sealIntact", "delivered", "lat", "lng");
 
     private final Map<String, StageProfile> profiles;
 
@@ -27,8 +32,34 @@ public class ProfileValidator {
     }
 
     public void validate(TelemetryReport report) {
-        String stageKey = Integer.toString(report.stageId());
-        StageProfile profile = profiles.get(stageKey);
+        if (report.stageId() == 4) {
+            validateProfile(report, profiles.get("4"));
+            return;
+        }
+        if (isDeliveryCandidate(report.measurements())) {
+            validateProfile(report, profiles.get("4"));
+            if (!Boolean.FALSE.equals(report.measurements().get("delivered"))) {
+                throw new DomainException(ErrorCode.PROFILE_VIOLATION,
+                        "delivery checkpoint on stages 0..3 must have delivered=false");
+            }
+            return;
+        }
+        validateProfile(report, profiles.get(Integer.toString(report.stageId())));
+    }
+
+    private static boolean isDeliveryCandidate(Map<String, Object> measurements) {
+        if (measurements == null) {
+            return false;
+        }
+        for (String key : measurements.keySet()) {
+            if (DELIVERY_KEYS.contains(key)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void validateProfile(TelemetryReport report, StageProfile profile) {
         if (profile == null) {
             throw new DomainException(ErrorCode.PROFILE_VIOLATION, "no measurement profile for stage");
         }

@@ -26,13 +26,21 @@
   },
   "allOf": [
     { "if": { "properties": { "stageId": { "const": 0 } }, "required": ["stageId"] },
-      "then": { "properties": { "measurements": { "$ref": "#/$defs/profilePreparationV1" } } } },
+      "then": { "properties": { "measurements": { "anyOf": [
+        { "$ref": "#/$defs/profilePreparationV1" },
+        { "$ref": "#/$defs/profileDeliveryV1Transit" } ] } } } },
     { "if": { "properties": { "stageId": { "const": 1 } }, "required": ["stageId"] },
-      "then": { "properties": { "measurements": { "$ref": "#/$defs/profileAssemblyV1" } } } },
+      "then": { "properties": { "measurements": { "anyOf": [
+        { "$ref": "#/$defs/profileAssemblyV1" },
+        { "$ref": "#/$defs/profileDeliveryV1Transit" } ] } } } },
     { "if": { "properties": { "stageId": { "const": 2 } }, "required": ["stageId"] },
-      "then": { "properties": { "measurements": { "$ref": "#/$defs/profileQualityControlV1" } } } },
+      "then": { "properties": { "measurements": { "anyOf": [
+        { "$ref": "#/$defs/profileQualityControlV1" },
+        { "$ref": "#/$defs/profileDeliveryV1Transit" } ] } } } },
     { "if": { "properties": { "stageId": { "const": 3 } }, "required": ["stageId"] },
-      "then": { "properties": { "measurements": { "$ref": "#/$defs/profilePackagingV1" } } } },
+      "then": { "properties": { "measurements": { "anyOf": [
+        { "$ref": "#/$defs/profilePackagingV1" },
+        { "$ref": "#/$defs/profileDeliveryV1Transit" } ] } } } },
     { "if": { "properties": { "stageId": { "const": 4 } }, "required": ["stageId"] },
       "then": { "properties": { "measurements": { "$ref": "#/$defs/profileDeliveryV1" } } } }
   ],
@@ -81,6 +89,13 @@
         "unitsPacked": { "type": "integer", "minimum": 1, "maximum": 10000 },
         "labelsApplied": { "$ref": "#/$defs/count" }
       }
+    },
+    "profileDeliveryV1Transit": {
+      "description": "Checkpoint IN_TRANSIT na etapach 0..3 (DEC-18): profileDeliveryV1 z delivered=false.",
+      "allOf": [
+        { "$ref": "#/$defs/profileDeliveryV1" },
+        { "type": "object", "properties": { "delivered": { "type": "boolean", "const": false } } }
+      ]
     },
     "profileDeliveryV1": {
       "description": "Profil e-bike etapu 4 (DELIVERY) oraz checkpointów IN_TRANSIT (DEC-18). qaPassed jest niezależnym podpisanym wynikiem stacji; profil nie definiuje reguły qaPassed i nie wiąże jej z delivered/sealIntact.",

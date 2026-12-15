@@ -6,12 +6,14 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.web3j.crypto.Credentials;
+import pl.pz.supplyblockchain.application.ports.BatchGenealogyRepository;
 import pl.pz.supplyblockchain.application.ports.CommandLeaseRepository;
 import pl.pz.supplyblockchain.application.ports.CommandLifecycleRepository;
 import pl.pz.supplyblockchain.application.ports.CommandPayloadRepository;
 import pl.pz.supplyblockchain.application.ports.CommandRepository;
 import pl.pz.supplyblockchain.application.ports.CommandSubmissionRepository;
 import pl.pz.supplyblockchain.application.ports.ConfirmedBlockTimeSource;
+import pl.pz.supplyblockchain.application.ports.DocumentCanonicalizer;
 import pl.pz.supplyblockchain.application.ports.QaApprovalRepository;
 import pl.pz.supplyblockchain.application.ports.RelayerChainGateway;
 import pl.pz.supplyblockchain.application.ports.ReportStorage;
@@ -25,6 +27,9 @@ import pl.pz.supplyblockchain.application.ports.TransactionAttemptRepository;
 import pl.pz.supplyblockchain.infrastructure.blockchain.CompleteStageCallEncoder;
 import pl.pz.supplyblockchain.infrastructure.blockchain.CreateBatchCallEncoder;
 import pl.pz.supplyblockchain.infrastructure.blockchain.Eip1559TransactionSigner;
+import pl.pz.supplyblockchain.infrastructure.blockchain.LinkComponentsCallEncoder;
+import pl.pz.supplyblockchain.infrastructure.blockchain.RecallBatchCallEncoder;
+import pl.pz.supplyblockchain.infrastructure.blockchain.RecordTransitCheckpointCallEncoder;
 import pl.pz.supplyblockchain.infrastructure.blockchain.RelayerTransactionSender;
 import pl.pz.supplyblockchain.infrastructure.queue.RelayerWorker;
 
@@ -51,6 +56,9 @@ public class RelayerWorkerConfig {
             Eip1559TransactionSigner signer,
             CreateBatchCallEncoder createBatchEncoder,
             CompleteStageCallEncoder completeStageEncoder,
+            RecordTransitCheckpointCallEncoder transitEncoder,
+            LinkComponentsCallEncoder linkComponentsEncoder,
+            RecallBatchCallEncoder recallBatchEncoder,
             CommandSubmissionRepository submissionRepository,
             TransactionAttemptRepository attemptRepository,
             ChainProperties chainProperties,
@@ -62,6 +70,9 @@ public class RelayerWorkerConfig {
                 signer,
                 createBatchEncoder,
                 completeStageEncoder,
+                transitEncoder,
+                linkComponentsEncoder,
+                recallBatchEncoder,
                 submissionRepository,
                 attemptRepository,
                 chainProperties,
@@ -90,6 +101,9 @@ public class RelayerWorkerConfig {
             ConfirmedBlockTimeSource confirmedBlockTime,
             RelayerTransactionSender sender,
             RetryCounterRepository retryCounter,
+            DocumentCanonicalizer documentCanonicalizer,
+            ChainProperties chainProperties,
+            BatchGenealogyRepository genealogyRepository,
             RelayerWorkerProperties workerProperties,
             Clock clock) {
         return new RelayerWorker(
@@ -109,6 +123,9 @@ public class RelayerWorkerConfig {
                 confirmedBlockTime,
                 sender,
                 retryCounter,
+                documentCanonicalizer,
+                chainProperties,
+                genealogyRepository,
                 workerProperties,
                 clock);
     }

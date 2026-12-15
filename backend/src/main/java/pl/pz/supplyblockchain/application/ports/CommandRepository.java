@@ -24,8 +24,27 @@ public interface CommandRepository {
 
     Optional<StageCommand> findCreateBatchByNumber(DeploymentId deploymentId, String batchNumber);
 
+    Optional<BatchIdempotency> findByIdempotency(
+            DeploymentId deploymentId, String ownerAddress, String idempotencyKey);
+
     Optional<BatchIdempotency> findCreateBatchByIdempotency(
             DeploymentId deploymentId, String ownerAddress, String idempotencyKey);
 
     List<Integer> findConfirmedAcceptedStageIds(DeploymentId deploymentId, String batchId);
+
+    /** True when the stored STAGE command is a delivery/transit checkpoint (report.delivered=false). */
+    default boolean isTransitStage(UUID commandId) {
+        return false;
+    }
+
+    /** True when a recall command for the batch already exists. */
+    default boolean hasRecallForBatch(DeploymentId deploymentId, String batchId) {
+        return false;
+    }
+
+    /** Active component link commands that are not yet failed. */
+    default List<ComponentLink> findActiveComponentLinks(
+            DeploymentId deploymentId, UUID excludeCommandId) {
+        return List.of();
+    }
 }

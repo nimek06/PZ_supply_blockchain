@@ -28,6 +28,14 @@ public class RoleService {
         require(address, Role.QA_INSPECTOR_ROLE);
     }
 
+    public void requireOperatorOrQaInspector(String address) {
+        Set<Role> roles = roleRegistry.rolesOf(address);
+        if (!roles.contains(Role.OPERATOR_ROLE) && !roles.contains(Role.QA_INSPECTOR_ROLE)) {
+            throw new DomainException(
+                    ErrorCode.ROLE_MISSING, "OPERATOR_ROLE or QA_INSPECTOR_ROLE is required");
+        }
+    }
+
     public void requireQaInspectorOrAdmin(String address) {
         Set<Role> roles = roleRegistry.rolesOf(address);
         if (!roles.contains(Role.QA_INSPECTOR_ROLE) && !roles.contains(Role.DEFAULT_ADMIN_ROLE)) {

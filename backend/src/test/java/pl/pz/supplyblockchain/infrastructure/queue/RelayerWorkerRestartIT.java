@@ -67,6 +67,7 @@ import pl.pz.supplyblockchain.infrastructure.blockchain.CompleteStageCallEncoder
 import pl.pz.supplyblockchain.infrastructure.blockchain.CreateBatchCallEncoder;
 import pl.pz.supplyblockchain.infrastructure.blockchain.Eip1559TransactionSigner;
 import pl.pz.supplyblockchain.infrastructure.blockchain.RelayerTransactionSender;
+import pl.pz.supplyblockchain.infrastructure.json.JcsDocumentCanonicalizer;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -356,6 +357,70 @@ class RelayerWorkerRestartIT {
         assertThat(attempts.findByCommandId(commandId)).isEmpty();
     }
 
+    @Test
+    void createBatchWithDppPinsOnceAndRecoveryReusesSignedAttempt() {
+        byte[] dpp = "{\"dppSchemaVersion\":1}".getBytes(StandardCharsets.UTF_8);
+        String hash = Numeric.toHexString(Hash.sha3(dpp));
+        UUID commandId = insertCreateBatch(
+                "ACCEPTED", "B-2026-0100", "0x" + "ab".repeat(32), hash, dpp,
+                "{\"productType\":\"EBIKE\",\"componentBatchIds\":[]}");
+        when(gateway.getBatch(anyString())).thenReturn(new BatchState(false, 0, false));
+        when(gateway.sendRawTransaction(anyString())).thenAnswer(invocation ->
+                Numeric.toHexString(Hash.sha3(Numeric.hexStringToByteArray(invocation.getArgument(0)))));
+
+        worker(clock, workerProperties.maxRetries()).runOnce();
+
+        assertThat(commands.findById(commandId).orElseThrow().status())
+                .isEqualTo(CommandStatus.SUBMITTED);
+        assertThat(commands.findById(commandId).orElseThrow().cid()).isEqualTo(CID);
+        assertThat(attempts.findByCommandId(commandId)).hasSize(1);
+        String txHash = attempts.findByCommandId(commandId).getFirst().txHash();
+        verify(reportStorage, times(1)).store(any());
+
+        worker(clock, workerProperties.maxRetries()).runOnce();
+
+        assertThat(attempts.findByCommandId(commandId)).hasSize(1);
+        assertThat(attempts.findByCommandId(commandId).getFirst().txHash()).isEqualTo(txHash);
+        assertThat(pendingNonceCalls.get()).isEqualTo(1);
+        verify(reportStorage, times(1)).store(any());
+        verify(gateway, times(2)).sendRawTransaction(anyString());
+    }
+
+    @Test
+    void recallBatchFetchesAndPinsOnceAndRecoveryReusesSignedAttempt() {
+        byte[] canonical = "{\"batchId\":\"x\"}".getBytes(StandardCharsets.UTF_8);
+        String hash = Numeric.toHexString(Hash.sha3(canonical));
+        String batchId = "0x" + "ac".repeat(32);
+        UUID commandId = insertRecallBatch(
+                "ACCEPTED", batchId, hash, CID, "{\"reasonCid\":\"" + CID + "\"}");
+        when(reportStorage.fetch(CID)).thenReturn(canonical);
+        when(gateway.getBatch(batchId)).thenReturn(new BatchState(true, 2, false));
+        when(gateway.sendRawTransaction(anyString())).thenAnswer(invocation ->
+                Numeric.toHexString(Hash.sha3(Numeric.hexStringToByteArray(invocation.getArgument(0)))));
+
+        worker(clock, workerProperties.maxRetries()).runOnce();
+
+        assertThat(commands.findById(commandId).orElseThrow().status())
+                .isEqualTo(CommandStatus.SUBMITTED);
+        assertThat(commands.findById(commandId).orElseThrow().cid()).isEqualTo(CID);
+        assertThat(attempts.findByCommandId(commandId)).hasSize(1);
+        String txHash = attempts.findByCommandId(commandId).getFirst().txHash();
+        verify(reportStorage, times(1)).fetch(CID);
+        verify(reportStorage, times(1)).store(any());
+        assertThat(jdbc.queryForObject(
+                "SELECT report_jcs IS NOT NULL FROM commands WHERE id = ?", Boolean.class, commandId))
+                .isTrue();
+
+        worker(clock, workerProperties.maxRetries()).runOnce();
+
+        assertThat(attempts.findByCommandId(commandId)).hasSize(1);
+        assertThat(attempts.findByCommandId(commandId).getFirst().txHash()).isEqualTo(txHash);
+        assertThat(pendingNonceCalls.get()).isEqualTo(1);
+        verify(reportStorage, times(1)).fetch(CID);
+        verify(reportStorage, times(1)).store(any());
+        verify(gateway, times(2)).sendRawTransaction(anyString());
+    }
+
     private RelayerWorker worker(Clock workerClock, int maxRetries) {
         RelayerWorkerProperties properties = new RelayerWorkerProperties(
                 true, 2000, 30, 5, maxRetries, 120, "restart-worker");
@@ -387,6 +452,7 @@ class RelayerWorkerRestartIT {
                 confirmedTime,
                 sender,
                 retryCounter,
+                new JcsDocumentCanonicalizer(tools.jackson.databind.json.JsonMapper.builder().build()),
                 properties,
                 workerClock);
     }
@@ -461,6 +527,62 @@ class RelayerWorkerRestartIT {
                 "0x" + "33".repeat(32),
                 broadcastAt == null ? null : Timestamp.from(broadcastAt),
                 Timestamp.from(NOW.minusSeconds(60)));
+    }
+
+    private UUID insertCreateBatch(
+            String status,
+            String batchNumber,
+            String batchId,
+            String reportHash,
+            byte[] reportJcs,
+            String reportJson) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO commands (
+                    id, chain_id, contract_address, type, owner_address, batch_id, batch_number,
+                    report_hash, status, report_json, report_jcs, idempotency_key, request_hash,
+                    version, created_at, updated_at)
+                VALUES (?, 31337, ?, 'CREATE_BATCH', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                """,
+                id,
+                CONTRACT,
+                STATION,
+                batchId,
+                batchNumber,
+                reportHash,
+                status,
+                reportJson,
+                reportJcs,
+                "create-" + id,
+                "0x" + "44".repeat(32),
+                Timestamp.from(NOW),
+                Timestamp.from(NOW));
+        return id;
+    }
+
+    private UUID insertRecallBatch(
+            String status, String batchId, String reasonHash, String reasonCid, String reportJson) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO commands (
+                    id, chain_id, contract_address, type, owner_address, batch_id,
+                    report_hash, cid, status, report_json, idempotency_key, request_hash,
+                    version, created_at, updated_at)
+                VALUES (?, 31337, ?, 'RECALL_BATCH', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                """,
+                id,
+                CONTRACT,
+                STATION,
+                batchId,
+                reasonHash,
+                reasonCid,
+                status,
+                reportJson,
+                "recall-" + id,
+                "0x" + "55".repeat(32),
+                Timestamp.from(NOW),
+                Timestamp.from(NOW));
+        return id;
     }
 
     private static final class MutableClock extends Clock {

@@ -132,6 +132,35 @@ class ProfileValidatorTest {
     }
 
     @Test
+    void acceptsInterFactoryTransitCheckpointOnProductionStage() {
+        TelemetryReport report = new TelemetryReport(
+                1, DELIVERY_BATCH_ID, 1, STATION, 1800000000L,
+                deliveryMeasurements("INTER_FACTORY_TRANSFER", true, false, 51.949, 4.025), true);
+
+        assertThatNoException().isThrownBy(() -> validator.validate(report));
+    }
+
+    @Test
+    void rejectsDeliveredProfileOnProductionStage() {
+        TelemetryReport report = new TelemetryReport(
+                1, DELIVERY_BATCH_ID, 1, STATION, 1800000000L,
+                deliveryMeasurements("SHOP_DELIVERY", true, true, 52.2297, 21.0122), true);
+
+        assertProfileViolation(report);
+    }
+
+    @Test
+    void rejectsMixedProductionAndDeliveryMeasurements() {
+        java.util.Map<String, Object> measurements = deliveryMeasurements(
+                "PORT_ARRIVAL", true, false, 51.949, 4.025);
+        measurements.put("checklistItemsTotal", 12L);
+        TelemetryReport report = new TelemetryReport(
+                1, DELIVERY_BATCH_ID, 0, STATION, 1800000000L, measurements, true);
+
+        assertProfileViolation(report);
+    }
+
+    @Test
     void rejectsDeliveryCheckpointMissingRequiredKey() {
         java.util.Map<String, Object> measurements = deliveryMeasurements(
                 "PORT_ARRIVAL", true, false, 51.949, 4.025);

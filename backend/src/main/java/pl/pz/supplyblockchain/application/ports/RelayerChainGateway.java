@@ -22,4 +22,17 @@ public interface RelayerChainGateway {
     Optional<ChainReceipt> findReceipt(String txHash);
 
     BatchState getBatch(String batchId);
+
+    /**
+     * On-chain genealogy check used by the component-link preflight. Gateways in tests that do not
+     * exercise links may leave the default; implementations must not claim a link exists on error.
+     */
+    default boolean isComponentLinked(String parentBatchId, String componentBatchId) {
+        return false;
+    }
+
+    /** On-chain recall flag used by the recall preflight. */
+    default boolean isBatchRecalled(String batchId) {
+        return false;
+    }
 }

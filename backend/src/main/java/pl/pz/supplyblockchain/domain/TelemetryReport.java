@@ -4,6 +4,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 public record TelemetryReport(
@@ -17,6 +18,9 @@ public record TelemetryReport(
 
     private static final Pattern BYTES32 = Pattern.compile("^0x[0-9a-f]{64}$");
     private static final Pattern ADDRESS = Pattern.compile("^0x[0-9a-f]{40}$");
+    private static final Set<String> DELIVERY_KEYS = Set.of(
+            "checkpointType", "location", "countryCode", "carrier", "shipmentRef",
+            "sealIntact", "delivered", "lat", "lng");
 
     public TelemetryReport {
         if (schemaVersion != 1) {
@@ -39,13 +43,16 @@ public record TelemetryReport(
         if (measurements == null || measurements.isEmpty()) {
             throw new DomainException(ErrorCode.SCHEMA_VIOLATION, "report.measurements must not be empty");
         }
+        boolean deliveryCandidate = measurements.keySet().stream()
+                .anyMatch(DELIVERY_KEYS::contains);
         Map<String, Object> copy = new LinkedHashMap<>();
         for (Map.Entry<String, Object> entry : measurements.entrySet()) {
             if (entry.getKey() == null || entry.getKey().isBlank()) {
                 throw new DomainException(ErrorCode.SCHEMA_VIOLATION,
                         "report.measurements keys must not be blank");
             }
-            copy.put(entry.getKey(), normalize(entry.getKey(), entry.getValue(), stageId));
+            copy.put(entry.getKey(), normalize(
+                    entry.getKey(), entry.getValue(), stageId, deliveryCandidate));
         }
         measurements = Collections.unmodifiableMap(copy);
     }
@@ -54,7 +61,8 @@ public record TelemetryReport(
      * Stages 0..3 keep their frozen integer-only measurement profiles. Stage 4 (DELIVERY) uses
      * profileDeliveryV1, so its measurements may be strings, booleans or numbers.
      */
-    private static Object normalize(String key, Object value, int stageId) {
+    private static Object normalize(
+            String key, Object value, int stageId, boolean deliveryCandidate) {
         if (value == null) {
             throw new DomainException(ErrorCode.SCHEMA_VIOLATION,
                     "report.measurements values must not be null");
@@ -65,7 +73,7 @@ public record TelemetryReport(
         if (value instanceof Long) {
             return value;
         }
-        if (stageId <= 3) {
+        if (stageId <= 3 && !deliveryCandidate) {
             throw new DomainException(ErrorCode.SCHEMA_VIOLATION,
                     "report.measurements." + key + " must be an integer for stages 0..3");
         }

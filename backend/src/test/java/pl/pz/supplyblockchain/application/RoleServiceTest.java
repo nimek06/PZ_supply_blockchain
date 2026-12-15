@@ -52,6 +52,20 @@ class RoleServiceTest {
     }
 
     @Test
+    void recallRoleAcceptsOperatorOrQaInspectorOnly() {
+        when(registry.rolesOf(address))
+                .thenReturn(Set.of(Role.OPERATOR_ROLE))
+                .thenReturn(Set.of(Role.QA_INSPECTOR_ROLE))
+                .thenReturn(Set.of(Role.DEFAULT_ADMIN_ROLE));
+
+        service.requireOperatorOrQaInspector(address);
+        service.requireOperatorOrQaInspector(address);
+        assertThatThrownBy(() -> service.requireOperatorOrQaInspector(address))
+                .isInstanceOf(DomainException.class)
+                .satisfies(e -> assertThat(((DomainException) e).code()).isEqualTo(ErrorCode.ROLE_MISSING));
+    }
+
+    @Test
     void roleRevocationIsObservedWithoutCaching() {
         when(registry.rolesOf(address))
                 .thenReturn(Set.of(Role.QA_INSPECTOR_ROLE))

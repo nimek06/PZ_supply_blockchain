@@ -11,21 +11,28 @@ import static org.mockito.Mockito.when;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.web3j.crypto.Hash;
 import pl.pz.supplyblockchain.api.dto.CreateBatchRequest;
+import pl.pz.supplyblockchain.application.commands.CreateBatchCommand;
 import pl.pz.supplyblockchain.application.ports.BatchIdempotency;
 import pl.pz.supplyblockchain.application.ports.CommandRepository;
+import pl.pz.supplyblockchain.application.ports.NewCreateBatchCommand;
 import pl.pz.supplyblockchain.config.ChainProperties;
+import pl.pz.supplyblockchain.domain.BatchNumber;
 import pl.pz.supplyblockchain.domain.CommandStatus;
 import pl.pz.supplyblockchain.domain.CommandType;
 import pl.pz.supplyblockchain.domain.DeploymentId;
 import pl.pz.supplyblockchain.domain.DomainException;
 import pl.pz.supplyblockchain.domain.ErrorCode;
 import pl.pz.supplyblockchain.domain.StageCommand;
+import pl.pz.supplyblockchain.infrastructure.json.JcsDocumentCanonicalizer;
+import tools.jackson.databind.json.JsonMapper;
 
 class CreateBatchServiceTest {
 
@@ -37,17 +44,21 @@ class CreateBatchServiceTest {
     private final BatchNumberGenerator batchNumbers = mock(BatchNumberGenerator.class);
     private final RoleService roles = mock(RoleService.class);
     private final ChainProperties chainProperties = mock(ChainProperties.class);
+    private final JsonMapper mapper = JsonMapper.builder().build();
+    private final JcsDocumentCanonicalizer canonicalizer = new JcsDocumentCanonicalizer(mapper);
     private CreateBatchService service;
 
     @BeforeEach
     void setUp() {
         when(chainProperties.deploymentId()).thenReturn(
                 new DeploymentId(31337, "0x5fbdb2315678afecb367f032d93f642f64180aa3"));
+        when(batchNumbers.next(any())).thenReturn(new BatchNumber("B-2026-0001"));
         service = new CreateBatchService(
                 commands,
                 batchNumbers,
                 roles,
                 chainProperties,
+                canonicalizer,
                 Clock.fixed(Instant.ofEpochSecond(1800000000L), ZoneOffset.UTC));
     }
 
@@ -55,20 +66,18 @@ class CreateBatchServiceTest {
     void defaultBodyAndAbsentBodyReplayLegacyEmptyHash() {
         StageCommand command = command();
         existing(command, EMPTY_HASH);
-        String defaultFingerprint = new CreateBatchRequest(null, null, null).requestFingerprint();
 
-        assertThat(defaultFingerprint).isNull();
-        assertThat(service.create(OWNER, KEY, null)).isSameAs(command);
-        assertThat(service.create(OWNER, KEY, defaultFingerprint)).isSameAs(command);
+        assertThat(command(CreateBatchCommand.empty())).isSameAs(command);
+        assertThat(command(fromRequest(new CreateBatchRequest(null, null, null)))).isSameAs(command);
         verify(commands, never()).saveNewCreateBatch(any());
     }
 
     @Test
     void changedBodyDoesNotReplayLegacyOrNewEmptyRequest() {
         existing(command(), EMPTY_HASH);
-        String batteryFingerprint = new CreateBatchRequest("BATTERY", null, null).requestFingerprint();
 
-        assertThatThrownBy(() -> service.create(OWNER, KEY, batteryFingerprint))
+        assertThatThrownBy(() -> service.create(
+                OWNER, KEY, fromRequest(new CreateBatchRequest("BATTERY", null, null))))
                 .isInstanceOf(DomainException.class)
                 .satisfies(error -> assertThat(((DomainException) error).code())
                         .isEqualTo(ErrorCode.IDEMPOTENCY_CONFLICT));
@@ -81,17 +90,60 @@ class CreateBatchServiceTest {
         StageCommand command = command();
         existing(command, Hash.sha3String(batteryFingerprint));
 
-        assertThat(service.create(OWNER, KEY, batteryFingerprint)).isSameAs(command);
+        CreateBatchCommand battery = new CreateBatchCommand("BATTERY", null, null, batteryFingerprint);
+        assertThat(service.create(OWNER, KEY, battery)).isSameAs(command);
         assertThatThrownBy(() -> service.create(
-                OWNER, KEY, new CreateBatchRequest("SCREWS", null, null).requestFingerprint()))
+                OWNER, KEY, fromRequest(new CreateBatchRequest("SCREWS", null, null))))
                 .isInstanceOf(DomainException.class)
                 .satisfies(error -> assertThat(((DomainException) error).code())
                         .isEqualTo(ErrorCode.IDEMPOTENCY_CONFLICT));
         verify(commands, never()).saveNewCreateBatch(any());
     }
 
+    @Test
+    void storesCanonicalDppBytesHashAndPayload() throws Exception {
+        when(commands.findByIdempotency(any(), any(), any())).thenReturn(Optional.empty());
+        when(commands.saveNewCreateBatch(any())).thenAnswer(invocation -> {
+            NewCreateBatchCommand saved = invocation.getArgument(0);
+            return saved.command();
+        });
+        var metadata = mapper.readTree("""
+                {"dppSchemaVersion":1,"standard":"EU-ESPR-2024-1781-DEMO",
+                 "product":{"productType":"EBIKE","name":"CityPro"},
+                 "economicOperator":{"manufacturer":"Demo","countryCode":"PL"}}
+                """);
+
+        service.create(OWNER, KEY, new CreateBatchCommand(
+                "EBIKE", List.of("0x" + "ab".repeat(32)), metadata,
+                new CreateBatchRequest("EBIKE", List.of("0x" + "ab".repeat(32)), metadata)
+                        .requestFingerprint()));
+
+        ArgumentCaptor<NewCreateBatchCommand> captor =
+                ArgumentCaptor.forClass(NewCreateBatchCommand.class);
+        verify(commands).saveNewCreateBatch(captor.capture());
+        NewCreateBatchCommand saved = captor.getValue();
+        assertThat(saved.canonicalJcs()).isNotEmpty();
+        assertThat(saved.command().reportHash())
+                .isEqualTo(canonicalizer.canonicalize(metadata).reportHash());
+        assertThat(saved.reportJson())
+                .contains("\"productType\":\"EBIKE\"")
+                .contains("0x" + "ab".repeat(32));
+    }
+
+    private StageCommand command(CreateBatchCommand request) {
+        return service.create(OWNER, KEY, request);
+    }
+
+    private static CreateBatchCommand fromRequest(CreateBatchRequest request) {
+        return new CreateBatchCommand(
+                request.productType(),
+                request.componentBatchIds(),
+                request.dppMetadata(),
+                request.requestFingerprint());
+    }
+
     private void existing(StageCommand command, String requestHash) {
-        when(commands.findCreateBatchByIdempotency(any(), any(), any()))
+        when(commands.findByIdempotency(any(), any(), any()))
                 .thenReturn(Optional.of(new BatchIdempotency(command, requestHash)));
     }
 

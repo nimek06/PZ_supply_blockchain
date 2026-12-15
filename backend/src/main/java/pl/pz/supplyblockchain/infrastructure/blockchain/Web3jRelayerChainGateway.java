@@ -201,6 +201,72 @@ public class Web3jRelayerChainGateway implements RelayerChainGateway {
         }
     }
 
+    @Override
+    public boolean isComponentLinked(String parentBatchId, String componentBatchId) {
+        String data = FunctionEncoder.encode(new Function(
+                "isComponentLinked",
+                List.of(
+                        new Bytes32(Numeric.hexStringToByteArray(parentBatchId)),
+                        new Bytes32(Numeric.hexStringToByteArray(componentBatchId))),
+                List.of()));
+        try {
+            EthCall response = web3j.ethCall(
+                            Transaction.createEthCallTransaction(null, contractAddress, data),
+                            DefaultBlockParameterName.LATEST)
+                    .send();
+            if (response == null) {
+                throw unavailable("isComponentLinked returned no response", null);
+            }
+            if (response.hasError()) {
+                throw unavailable(
+                        "isComponentLinked RPC error: " + response.getError().getMessage(), null);
+            }
+            String value = response.getValue();
+            if (value == null || !value.matches("^0x[0-9a-fA-F]{64}$")) {
+                throw unavailable("isComponentLinked returned an invalid ABI result", null);
+            }
+            BigInteger result = word(Numeric.hexStringToByteArray(value), 0);
+            if (result.compareTo(BigInteger.ONE) > 0) {
+                throw unavailable("isComponentLinked returned non-canonical boolean", null);
+            }
+            return result.signum() == 1;
+        } catch (IOException exception) {
+            throw unavailable("isComponentLinked could not be read", exception);
+        }
+    }
+
+    @Override
+    public boolean isBatchRecalled(String batchId) {
+        String data = FunctionEncoder.encode(new Function(
+                "getBatchExtended",
+                List.of(new Bytes32(Numeric.hexStringToByteArray(batchId))),
+                List.of()));
+        try {
+            EthCall response = web3j.ethCall(
+                            Transaction.createEthCallTransaction(null, contractAddress, data),
+                            DefaultBlockParameterName.LATEST)
+                    .send();
+            if (response == null) {
+                throw unavailable("getBatchExtended returned no response", null);
+            }
+            if (response.hasError()) {
+                throw unavailable(
+                        "getBatchExtended RPC error: " + response.getError().getMessage(), null);
+            }
+            String value = response.getValue();
+            if (value == null || !value.matches("^0x[0-9a-fA-F]{448}$")) {
+                throw unavailable("getBatchExtended returned an invalid ABI result", null);
+            }
+            BigInteger recalled = word(Numeric.hexStringToByteArray(value), 3);
+            if (recalled.compareTo(BigInteger.ONE) > 0) {
+                throw unavailable("getBatchExtended returned non-canonical boolean", null);
+            }
+            return recalled.signum() == 1;
+        } catch (IOException exception) {
+            throw unavailable("getBatchExtended could not be read", exception);
+        }
+    }
+
     static BatchState decodeBatch(String resultHex) {
         if (resultHex == null || !GET_BATCH_RESULT.matcher(resultHex).matches()) {
             throw unavailable("getBatch returned an invalid ABI result", null);
