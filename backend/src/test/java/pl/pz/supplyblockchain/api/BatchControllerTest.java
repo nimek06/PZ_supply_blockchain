@@ -88,7 +88,7 @@ class BatchControllerTest {
                 Instant.ofEpochSecond(1800000000L), Instant.ofEpochSecond(1800000000L));
 
         when(authService.authenticateRequired(any())).thenReturn(operator);
-        when(createBatchService.create(any(), any())).thenReturn(accepted);
+        when(createBatchService.create(any(), any(), any(pl.pz.supplyblockchain.application.commands.CreateBatchCommand.class))).thenReturn(accepted);
 
         mockMvc.perform(post("/api/v1/batches")
                         .header("Authorization", "Bearer token")
@@ -106,9 +106,20 @@ class BatchControllerTest {
     }
 
     @Test
+    void createBatchWithIncompleteDppMetadataReturns400() throws Exception {
+        mockMvc.perform(post("/api/v1/batches")
+                        .header("Authorization", "Bearer token")
+                        .header("Idempotency-Key", "test-key-0001")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"dppMetadata\":{}}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("SCHEMA_VIOLATION"));
+    }
+
+    @Test
     void createBatchWithoutIdempotencyKeyReturns400() throws Exception {
         when(authService.authenticateRequired(any())).thenReturn(operator);
-        when(createBatchService.create(any(), any())).thenThrow(
+        when(createBatchService.create(any(), any(), any(pl.pz.supplyblockchain.application.commands.CreateBatchCommand.class))).thenThrow(
                 new DomainException(ErrorCode.INVALID_REQUEST, "Idempotency-Key header is required"));
 
         mockMvc.perform(post("/api/v1/batches")
@@ -142,7 +153,7 @@ class BatchControllerTest {
                 Instant.ofEpochSecond(1800000000L), Instant.ofEpochSecond(1800000000L));
 
         when(authService.authenticateRequired(any())).thenReturn(operator);
-        when(createBatchService.create(any(), any())).thenReturn(accepted);
+        when(createBatchService.create(any(), any(), any(pl.pz.supplyblockchain.application.commands.CreateBatchCommand.class))).thenReturn(accepted);
 
         String path = "/api/v1/batches";
         String body = "{}";
@@ -368,11 +379,17 @@ class BatchControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].productType").value("SCREWS"))
                 .andReturn().getResponse().getContentAsString();
-        assertNoPrivateFields(JsonMapper.builder().build().readTree(compBody));
+        JsonNode compJson = JsonMapper.builder().build().readTree(compBody);
+        assertNoPrivateFields(compJson);
+        assertThat(OpenApiSpec.load().schema("#/components/schemas/ComponentPage").validate(compJson))
+                .isEmpty();
 
-        mockMvc.perform(get("/api/v1/batches/{batchId}/used-in", compId))
+        String usedInBody = mockMvc.perform(get("/api/v1/batches/{batchId}/used-in", compId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items.length()").value(1));
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(OpenApiSpec.load().schema("#/components/schemas/ComponentPage")
+                .validate(JsonMapper.builder().build().readTree(usedInBody))).isEmpty();
 
         String recallBody = mockMvc.perform(get("/api/v1/batches/{batchId}/recall-status", batchId))
                 .andExpect(status().isOk())
@@ -380,14 +397,20 @@ class BatchControllerTest {
                 .andExpect(jsonPath("$.anyComponentRecalled").value(true))
                 .andExpect(jsonPath("$.recalledComponents[0].depth").value(2))
                 .andReturn().getResponse().getContentAsString();
-        assertNoPrivateFields(JsonMapper.builder().build().readTree(recallBody));
+        JsonNode recallJson = JsonMapper.builder().build().readTree(recallBody);
+        assertNoPrivateFields(recallJson);
+        assertThat(OpenApiSpec.load().schema("#/components/schemas/RecallStatus").validate(recallJson))
+                .isEmpty();
 
         String impactBody = mockMvc.perform(get("/api/v1/batches/{batchId}/impact", compId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.sourceRecalled").value(true))
                 .andExpect(jsonPath("$.impactedBatches[0].lastStageCode").value("DELIVERY"))
                 .andReturn().getResponse().getContentAsString();
-        assertNoPrivateFields(JsonMapper.builder().build().readTree(impactBody));
+        JsonNode impactJson = JsonMapper.builder().build().readTree(impactBody);
+        assertNoPrivateFields(impactJson);
+        assertThat(OpenApiSpec.load().schema("#/components/schemas/RecallImpact").validate(impactJson))
+                .isEmpty();
     }
 
     @Test

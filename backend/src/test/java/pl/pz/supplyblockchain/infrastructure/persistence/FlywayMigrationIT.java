@@ -30,9 +30,32 @@ class FlywayMigrationIT {
         int sessions = jdbc.queryForObject(
                 "SELECT count(*) FROM information_schema.tables WHERE table_name = 'auth_sessions'",
                 Integer.class);
+        int components = jdbc.queryForObject(
+                "SELECT count(*) FROM information_schema.tables WHERE table_name = 'batch_components'",
+                Integer.class);
+        int sendRejected = columnCount(jdbc, "transaction_attempts", "send_rejected_at");
+        int dppHash = columnCount(jdbc, "batch_projections", "dpp_metadata_hash");
+        int retryCount = columnCount(jdbc, "commands", "retry_count");
+        Integer migrationVersion = jdbc.queryForObject(
+                "SELECT max(CAST(version AS INTEGER)) FROM flyway_schema_history WHERE success = TRUE",
+                Integer.class);
 
         assertThat(commands).isEqualTo(1);
         assertThat(challenges).isEqualTo(1);
         assertThat(sessions).isEqualTo(1);
+        assertThat(components).isEqualTo(1);
+        assertThat(sendRejected).isEqualTo(1);
+        assertThat(dppHash).isEqualTo(1);
+        assertThat(retryCount).isEqualTo(1);
+        assertThat(migrationVersion).isEqualTo(12);
+    }
+
+    private static int columnCount(JdbcTemplate jdbc, String table, String column) {
+        return jdbc.queryForObject(
+                "SELECT count(*) FROM information_schema.columns"
+                        + " WHERE table_name = ? AND column_name = ?",
+                Integer.class,
+                table,
+                column);
     }
 }

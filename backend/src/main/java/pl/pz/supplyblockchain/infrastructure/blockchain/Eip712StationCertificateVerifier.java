@@ -46,7 +46,7 @@ public class Eip712StationCertificateVerifier implements StationCertificateVerif
     static final int MAX_CERTIFICATE_BYTES = 16 * 1024;
 
     private static final long MAX_SAFE_INTEGER = 9_007_199_254_740_991L;
-    private static final int STAGE_COUNT = 4;
+    private static final int STAGE_COUNT = 5;
     private static final Pattern ADDRESS = Pattern.compile("^0x[0-9a-f]{40}$");
     private static final Pattern BYTES32 = Pattern.compile("^0x[0-9a-f]{64}$");
     private static final Pattern SIGNATURE = Pattern.compile("^0x[0-9a-f]{130}$");

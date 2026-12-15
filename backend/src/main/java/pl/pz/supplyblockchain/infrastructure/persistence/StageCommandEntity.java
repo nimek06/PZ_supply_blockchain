@@ -132,6 +132,8 @@ class StageCommandEntity {
                 newCommand.command(), newCommand.deploymentId());
         entity.idempotencyKey = newCommand.idempotencyKey();
         entity.requestHash = newCommand.requestHash();
+        entity.reportJson = newCommand.reportJson();
+        entity.reportJcs = newCommand.canonicalJcs();
         return entity;
     }
 
@@ -196,5 +198,9 @@ class StageCommandEntity {
 
     String stationSignature() {
         return stationSignature;
+    }
+
+    String reportJson() {
+        return reportJson;
     }
 }

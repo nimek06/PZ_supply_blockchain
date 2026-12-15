@@ -47,6 +47,17 @@ class CommandControllerTest {
     }
 
     @Test
+    void invalidTokenReturns401() throws Exception {
+        when(authService.authenticateRequired("Bearer invalid"))
+                .thenThrow(new DomainException(ErrorCode.UNAUTHENTICATED, "session is not active"));
+
+        mockMvc.perform(get("/api/v1/commands/{id}", UUID.randomUUID())
+                        .header("Authorization", "Bearer invalid"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+    @Test
     void foreignCommandReturns404() throws Exception {
         UUID id = UUID.randomUUID();
         when(authService.authenticateRequired(any())).thenReturn(owner);

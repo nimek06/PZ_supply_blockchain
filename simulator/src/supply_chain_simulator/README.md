@@ -90,3 +90,16 @@ negatywne certyfikatu, `403`) oraz `ebike-idempotent-retry.yaml` (retry). Skrypt
 `scripts/run-resilience.sh` (awaria Kubo/RPC, restart backendu) i
 `scripts/demo-tamper.sh` (Live Tamper Demo: lokalna bramka podmienia raport dla jednego
 CID, paszport pokazuje `HASH MISMATCH`) opisuje `scripts/README.md`.
+
+DEC-18 (tydzień 7, W7-11): modele/generatory/walidator pod schemat z `W7-06`.
+`models.py` ma `DELIVERY_STAGE = 4`, `StageId` (0..4, do scenariuszy i podpisu) oraz
+`ProductionStageId` (0..3, dla `Report`); raport dostawy to osobny `DeliveryReport`
+(pomiary mieszane: tekst/bool/liczby). `profiles.py` czyta nową strukturę `allOf`
+(`anyOf` produkcja albo checkpoint `IN_TRANSIT`) i wystawia `load_profiles()` (tylko
+`0..3`, profile całkowite) oraz `load_delivery_profile()`/`validate_delivery_measurements`
+(`profileDeliveryV1`: `checkpointType`, teksty, `sealIntact`/`delivered`, opcjonalne
+`lat`/`lng`). `telemetry.py` dodaje `generate_delivery_report` (etap 4 i checkpointy
+`IN_TRANSIT`). `client.py`: `create_batch` przyjmuje `productType`/`componentBatchIds`/
+`dppMetadata`, a nowe `link_components` i `recall_batch` obsługują DEC-18 (`202` +
+`Idempotency-Key`). `vector.py` + CLI `--export-dec18-fixtures` generują fixture'y
+`station-certificate-all-stages.json` (stageMask 31) i `report-delivery-stage4.json`.

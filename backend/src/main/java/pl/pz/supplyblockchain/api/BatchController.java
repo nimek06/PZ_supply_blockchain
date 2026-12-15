@@ -22,6 +22,7 @@ import pl.pz.supplyblockchain.api.dto.ProjectionFreshnessResponse;
 import pl.pz.supplyblockchain.application.AuthService;
 import pl.pz.supplyblockchain.application.BatchQueryService;
 import pl.pz.supplyblockchain.application.CreateBatchService;
+import pl.pz.supplyblockchain.application.commands.CreateBatchCommand;
 import pl.pz.supplyblockchain.application.batch.BatchGenealogyPageView;
 import pl.pz.supplyblockchain.application.batch.BatchHistoryPageView;
 import pl.pz.supplyblockchain.application.batch.BatchImpactView;
@@ -52,7 +53,14 @@ public class BatchController {
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody(required = false) CreateBatchRequest request) {
         String owner = authService.authenticateRequired(authorization);
-        StageCommand accepted = createBatchService.create(owner, idempotencyKey);
+        CreateBatchCommand action = request == null
+                ? CreateBatchCommand.empty()
+                : new CreateBatchCommand(
+                        request.productType(),
+                        request.componentBatchIds(),
+                        request.dppMetadata(),
+                        request.requestFingerprint());
+        StageCommand accepted = createBatchService.create(owner, idempotencyKey, action);
         String statusUrl = "/api/v1/commands/" + accepted.id();
         return ResponseEntity.accepted()
                 .location(URI.create(statusUrl))

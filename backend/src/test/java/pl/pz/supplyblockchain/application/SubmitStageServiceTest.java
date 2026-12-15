@@ -584,6 +584,90 @@ class SubmitStageServiceTest {
                 .isInstanceOf(ChainUnavailableException.class);
     }
 
+    @Test
+    void submitTransitCheckpointWithQaPassedAcceptsAndStoresSignedReport() {
+        TelemetryReport report = transitReport(0, true);
+        SubmitStageCommand command = new SubmitStageCommand(
+                batchId, report, certificateId, reportHash, 1800000600L, "0xsig", Optional.empty());
+        when(reportCanonicalizer.canonicalize(any())).thenReturn(
+                new CanonicalReport(("{\"delivered\":false}").getBytes(), reportHash));
+        when(signatureVerifier.verifyCompletion(any(), any())).thenReturn(
+                new SignatureVerification(stationAddress, digest));
+        when(commandRepository.findBySignedPayloadDigest(any(), any())).thenReturn(Optional.empty());
+        when(commandRepository.findLatestStageCommand(any(), any(), any(Integer.class)))
+                .thenReturn(Optional.empty());
+        when(commandRepository.saveNew(any())).thenAnswer(
+                invocation -> ((NewStageCommand) invocation.getArgument(0)).command());
+
+        StageCommand result = service.submit(command);
+
+        assertThat(result.status()).isEqualTo(CommandStatus.ACCEPTED);
+        org.mockito.ArgumentCaptor<NewStageCommand> captor =
+                org.mockito.ArgumentCaptor.forClass(NewStageCommand.class);
+        verify(commandRepository).saveNew(captor.capture());
+        assertThat(captor.getValue().reportJson()).contains("\"delivered\":false");
+        verify(profileValidator).validate(report);
+    }
+
+    @Test
+    void submitTransitCheckpointWithQaFailedIsRejectedBeforePersistence() {
+        TelemetryReport report = transitReport(0, false);
+        SubmitStageCommand command = new SubmitStageCommand(
+                batchId, report, certificateId, reportHash, 1800000600L, "0xsig", Optional.empty());
+        when(reportCanonicalizer.canonicalize(any())).thenReturn(
+                new CanonicalReport("{}".getBytes(), reportHash));
+        when(signatureVerifier.verifyCompletion(any(), any())).thenReturn(
+                new SignatureVerification(stationAddress, digest));
+        when(commandRepository.findBySignedPayloadDigest(any(), any())).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.submit(command))
+                .isInstanceOf(DomainException.class)
+                .satisfies(e -> assertThat(((DomainException) e).code())
+                        .isEqualTo(ErrorCode.SCHEMA_VIOLATION));
+        verify(commandRepository, never()).saveNew(any());
+    }
+
+    @Test
+    void submitAllowsNextCheckpointAfterConfirmedTransitWithNullOutcome() {
+        TelemetryReport report = transitReport(1, true);
+        SubmitStageCommand command = new SubmitStageCommand(
+                batchId, report, certificateId, reportHash, 1800000600L, "0xsig", Optional.empty());
+        StageCommand transit = new StageCommand(
+                UUID.randomUUID(), CommandType.STAGE, stationAddress, batchId, null, 1,
+                stationAddress, "0xcert", reportHash, "0xotherdigest", 1800000600L, true,
+                CommandStatus.CONFIRMED, null, "bafy", null, null, null,
+                Instant.ofEpochSecond(1800000000L), Instant.ofEpochSecond(1800000000L));
+        when(reportCanonicalizer.canonicalize(any())).thenReturn(
+                new CanonicalReport("{}".getBytes(), reportHash));
+        when(signatureVerifier.verifyCompletion(any(), any())).thenReturn(
+                new SignatureVerification(stationAddress, digest));
+        when(commandRepository.findBySignedPayloadDigest(any(), any())).thenReturn(Optional.empty());
+        when(commandRepository.findLatestStageCommand(any(), any(), any(Integer.class)))
+                .thenReturn(Optional.of(transit));
+        when(commandRepository.isTransitStage(transit.id())).thenReturn(true);
+        when(commandRepository.saveNew(any())).thenAnswer(
+                invocation -> ((NewStageCommand) invocation.getArgument(0)).command());
+
+        StageCommand result = service.submit(command);
+
+        assertThat(result.status()).isEqualTo(CommandStatus.ACCEPTED);
+    }
+
+    private TelemetryReport transitReport(int stageId, boolean qaPassed) {
+        java.util.Map<String, Object> measurements = new java.util.LinkedHashMap<>();
+        measurements.put("checkpointType", "INTER_FACTORY_TRANSFER");
+        measurements.put("location", "Shenzhen");
+        measurements.put("countryCode", "CN");
+        measurements.put("carrier", "Demo");
+        measurements.put("shipmentRef", "SHIP-1");
+        measurements.put("sealIntact", true);
+        measurements.put("delivered", false);
+        measurements.put("lat", 22.5431);
+        measurements.put("lng", 114.0579);
+        return new TelemetryReport(
+                1, batchId, stageId, stationAddress, 1800000000L, measurements, qaPassed);
+    }
+
     private void stubReplacement(StageCommand latest) {
         when(reportCanonicalizer.canonicalize(any())).thenReturn(
                 new CanonicalReport("{}".getBytes(), reportHash));
