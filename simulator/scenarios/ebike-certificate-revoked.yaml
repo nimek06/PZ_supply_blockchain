@@ -1,0 +1,20 @@
+scenarioVersion: 1
+name: ebike-certificate-revoked
+description: >-
+  Krok negatywny (tydzień 7): zgłoszenie etapu 0 poprawnym, ważnym certyfikatem,
+  ale po odwołaniu stacji on-chain (`revokeStation`) backend odrzuca zgłoszenie
+  `403` (stacja nieaktywna / niezgodna z rejestrem). Skrypt
+  `scripts/run-resilience.sh` (albo ręcznie `cast send revokeStation`) odwołuje
+  stację przed uruchomieniem; lokalny preflight przechodzi, bo certyfikat jest
+  poprawny - odrzucenie pochodzi z rejestru on-chain. Numer partii przez
+  `--batch-number`. Bez konkretnego `errorCode`: rozróżnienie kodów (np.
+  `STATION_NOT_ACTIVE` vs `REGISTRY_MISMATCH`) należy do backendu.
+batchNumber: B-2026-0001
+station:
+  reference: ST-001
+seed: 20261214
+startStage: 0
+steps:
+  - stageId: 0
+    expect:
+      httpStatus: 403
