@@ -32,6 +32,7 @@ from supply_chain_simulator.certificate import (
 )
 from supply_chain_simulator.models import (
     CertificatePayload,
+    DeliveryReport,
     Eip712Domain,
     Report,
     StageApprovalMessage,
@@ -45,6 +46,7 @@ from supply_chain_simulator.signing import (
     sign_stage_approval,
     sign_stage_completion,
 )
+from supply_chain_simulator.telemetry import generate_delivery_report
 
 # Publiczne klucze deweloperskie Anvil - te same co w contracts/test/SignatureVector.t.sol.
 ANVIL_KEY_0 = 0xAC0974BEC39A17E36BA4A6B4D238FF944BACB478CBED5EFCAE784D7BF4F2FF80
@@ -237,9 +239,9 @@ def build_signature_vector() -> dict[str, object]:
 
 
 def signed_station_completion(
-    domain: Eip712Domain, report: Report
+    domain: Eip712Domain, report: Report | DeliveryReport
 ) -> SignedTypedData:
-    """Podpis stacji dla raportu (stacja = raportujący)."""
+    """Podpis stacji dla raportu produkcji albo dostawy (stacja = raportujący)."""
     message = StageCompletionMessage(
         batchId=report.batchId,
         stageId=report.stageId,
@@ -696,3 +698,124 @@ def load_certificate_fixture(path: Path | None = None) -> StationCertificate:
     source = path if path is not None else default_certificate_fixture_path()
     document = json.loads(source.read_text(encoding="utf-8"))
     return StationCertificate(**document["certificate"])
+
+
+# --- Fixture'y DEC-18 (tydzień 7): certyfikat wszystkich etapów i raport dostawy --
+CERTIFICATE_ALL_STAGES_SERIAL = "CERT-2026-0003"
+CERTIFICATE_ALL_STAGES_FIXTURE_NAME = "station-certificate-all-stages.json"
+CERTIFICATE_ALL_STAGES_DESCRIPTION = (
+    "Certyfikat stacji z maską wszystkich pięciu etapów (0..4, stageMask 0x1F) dla "
+    "scenariuszy DEC-18 (logistyka, etap 4 DELIVERY). Ten sam wystawca (Anvil #0), "
+    "stationId i adres stacji co w certyfikacie bazowym. stageMask 31 = bity 0..4. "
+    "Klucze to publiczne klucze deweloperskie Anvil - nie zasilaj ich na Amoy."
+)
+DELIVERY_FIXTURE_VERSION = 1
+DELIVERY_FIXTURE_BATCH_NUMBER = "B-2026-0008"
+DELIVERY_FIXTURE_NAME = "report-delivery-stage4.json"
+DELIVERY_DESCRIPTION = (
+    "Poprawny raport dostawy (etap 4 DELIVERY, profil profileDeliveryV1, DEC-18): "
+    "przystanek SHOP_DELIVERY z delivered=true i lat/lng, podpis stacji Anvil #1. "
+    "Oczekiwane `202` i `outcome=ACCEPTED` po StageCompleted (partia completed=true). "
+    "`stationCertificateId` wskazuje certyfikat z maską wszystkich etapów "
+    f"({CERTIFICATE_ALL_STAGES_SERIAL}, stageMask 31). Klucze to publiczne klucze "
+    "deweloperskie Anvil - nie zasilaj ich na Amoy."
+)
+
+
+def certificate_all_stages_payload() -> CertificatePayload:
+    """Payload certyfikatu z maską wszystkich etapów (0..4, stageMask 0x1F)."""
+    base = certificate_payload().model_dump(mode="json")
+    base.update(
+        certificateId=certificate_id(CERTIFICATE_ALL_STAGES_SERIAL),
+        allowedStageIds=[0, 1, 2, 3, 4],
+    )
+    return CertificatePayload(**base)
+
+
+def build_certificate_all_stages_fixture() -> dict[str, object]:
+    """Fixture certyfikatu z maską wszystkich etapów (dla scenariuszy DEC-18)."""
+    payload = certificate_all_stages_payload()
+    return _certificate_fixture(
+        payload,
+        ANVIL_KEY_0,
+        CERTIFICATE_ALL_STAGES_DESCRIPTION,
+        {
+            "registryCall": {
+                "station": payload.stationAddress,
+                "stationId": payload.stationId,
+                "expiresAt": payload.expiresAt,
+                "stageMask": stage_mask(payload.allowedStageIds),
+            }
+        },
+    )
+
+
+def delivery_report() -> DeliveryReport:
+    """Raport dostawy etapu 4 (SHOP_DELIVERY, delivered=true) podpisany kluczem Anvil #1."""
+    return generate_delivery_report(
+        batch_id=batch_id(DELIVERY_FIXTURE_BATCH_NUMBER),
+        station_address=ANVIL_ADDRESS_1,
+        timestamp=VECTOR_TIMESTAMP,
+        checkpoint_type="SHOP_DELIVERY",
+        location="Sklep rowerowy, Warszawa",
+        country_code="PL",
+        carrier="VeloTech Logistics",
+        shipment_ref="PL-2026-001",
+        delivered=True,
+        lat=52.2297,
+        lng=21.0122,
+    )
+
+
+def build_delivery_fixture() -> dict[str, object]:
+    """Buduje fixture raportu dostawy (dict do zapisu jako JSON)."""
+    domain = vector_domain()
+    report = delivery_report()
+    payload = report_payload(report)
+    block = _stage_block(signed_station_completion(domain, report))
+    report_hash_value = report_hash(report)
+    return {
+        "vectorVersion": DELIVERY_FIXTURE_VERSION,
+        "description": DELIVERY_DESCRIPTION,
+        "domainTypeString": EIP712_DOMAIN_TYPE_STRING,
+        "domain": domain.model_dump(mode="json"),
+        "batchNumber": DELIVERY_FIXTURE_BATCH_NUMBER,
+        "report": payload,
+        "canonicalReportJcs": canonical_text(payload),
+        "reportHash": report_hash_value,
+        "stageCompletion": block,
+        "submission": {
+            "stationCertificateId": certificate_id(CERTIFICATE_ALL_STAGES_SERIAL),
+            "reportHash": report_hash_value,
+            "deadline": VECTOR_DEADLINE,
+            "signature": block["signature"],
+        },
+        "expectedOutcome": {"status": 202, "outcome": "ACCEPTED", "event": "StageCompleted"},
+    }
+
+
+def certificate_all_stages_fixture_text() -> str:
+    """Serializowany fixture certyfikatu wszystkich etapów (2 spacje, końcowa nowa linia)."""
+    return (
+        json.dumps(build_certificate_all_stages_fixture(), indent=2, ensure_ascii=False) + "\n"
+    )
+
+
+def delivery_fixture_text() -> str:
+    """Serializowany fixture raportu dostawy (2 spacje wcięcia, końcowa nowa linia)."""
+    return json.dumps(build_delivery_fixture(), indent=2, ensure_ascii=False) + "\n"
+
+
+def write_dec18_fixtures(directory: Path | None = None) -> list[Path]:
+    """Zapisuje fixture'y DEC-18 (certyfikat wszystkich etapów + raport dostawy)."""
+    target = directory if directory is not None else default_negative_fixture_directory()
+    target.mkdir(parents=True, exist_ok=True)
+    written: list[Path] = []
+    for name, text in (
+        (CERTIFICATE_ALL_STAGES_FIXTURE_NAME, certificate_all_stages_fixture_text()),
+        (DELIVERY_FIXTURE_NAME, delivery_fixture_text()),
+    ):
+        path = target / name
+        path.write_text(text, encoding="utf-8")
+        written.append(path)
+    return written

@@ -22,11 +22,18 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Callable
-from typing import Literal, TypeVar
+from collections.abc import Callable, Mapping, Sequence
+from typing import Annotated, Literal, TypeVar
 
 import httpx
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    field_validator,
+)
 
 from supply_chain_simulator import __version__
 from supply_chain_simulator.canonical import report_hash
@@ -61,7 +68,11 @@ CHALLENGES_PATH = "/api/v1/auth/challenges"
 SESSIONS_PATH = "/api/v1/auth/sessions"
 QA_CANDIDATE_PATH = "/api/v1/qa/candidates/{command_id}"
 QA_APPROVAL_PATH = "/api/v1/qa/candidates/{command_id}/approval"
+COMPONENTS_PATH = "/api/v1/batches/{batch_id}/components"
+RECALL_PATH = "/api/v1/batches/{batch_id}/recall"
 ADDRESS_PATTERN = r"^0x[0-9a-fA-F]{40}$"
+#: `productType` z DEC-18 (`^[A-Z0-9_-]{2,32}$`).
+PRODUCT_TYPE_PATTERN = r"^[A-Z0-9_-]{2,32}$"
 
 HTTP_OK = 200
 HTTP_ACCEPTED = 202
@@ -265,6 +276,40 @@ class StageSubmission(StrictModel):
     reportHash: Hex32
     deadline: SafeInt
     signature: Signature65
+
+
+#: Maksymalna liczba komponentów w jednym żądaniu (`linkBatchComponents` ≤ 50/tx).
+MAX_COMPONENT_BATCH_IDS = 50
+
+
+class ComponentLinkRequest(StrictModel):
+    """Treść `POST /api/v1/batches/{batchId}/components` (DEC-18).
+
+    Ścisła: 1..50 unikalnych `componentBatchIds` (`bytes32`). Backend dopina je
+    przyrostowo (`linkBatchComponents` ≤ 50/tx); łączny limit części nie istnieje.
+    """
+
+    componentBatchIds: Annotated[
+        list[Hex32], Field(min_length=1, max_length=MAX_COMPONENT_BATCH_IDS)
+    ]
+
+    @field_validator("componentBatchIds")
+    @classmethod
+    def _unique(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("componentBatchIds muszą być unikalne")
+        return value
+
+
+class RecallRequest(StrictModel):
+    """Treść `POST /api/v1/batches/{batchId}/recall` (DEC-18).
+
+    Uzasadnienie akcji serwisowej: `reasonHash` (`bytes32`) i `reasonCid` (dokument
+    powodu w IPFS). Ścisła, zgodna z `RecallRequest` w OpenAPI.
+    """
+
+    reasonHash: Hex32
+    reasonCid: Annotated[str, StringConstraints(min_length=1, max_length=128)]
 
 
 def build_stage_submission(
@@ -493,24 +538,95 @@ class SimulatorApiClient:
         )
         return self._parse(response, AuthSession, "200 AuthSession")
 
-    def create_batch(self, idempotency_key: str) -> CommandAccepted:
+    def create_batch(
+        self,
+        idempotency_key: str,
+        *,
+        product_type: str | None = None,
+        component_batch_ids: Sequence[str] | None = None,
+        dpp_metadata: Mapping[str, object] | None = None,
+    ) -> CommandAccepted:
         """Tworzy partię (`POST /api/v1/batches`); wymaga tokenu i `Idempotency-Key`.
 
         Backend sam nadaje numer `B-RRRR-NNNN`; odpowiedź `202` zawiera `batchNumber`
         i `batchId`. Ponowienie tego samego klucza z tą samą treścią zwraca to samo
         polecenie, a z inną treścią - `409 IDEMPOTENCY_CONFLICT`.
+
+        Pola DEC-18 są opcjonalne (starsze żądania `{}` pozostają ważne): `productType`
+        (`^[A-Z0-9_-]{2,32}$`), początkowe `componentBatchIds` (1..50, unikalne) oraz
+        `dppMetadata` (dokument paszportu produktu; backend kanonizuje JCS, przypina
+        w IPFS i zapisuje `dppMetadataHash`/`dppIpfsCid`).
         """
         if self._token is None:
             raise ValueError("tworzenie partii wymaga tokenu Bearer operatora")
-        key = idempotency_key.strip() if isinstance(idempotency_key, str) else ""
-        if not 8 <= len(key) <= 128:
-            raise ValueError("Idempotency-Key musi mieć 8..128 znaków")
+        key = self._require_idempotency_key(idempotency_key)
+        body: dict[str, object] = {}
+        if product_type is not None:
+            body["productType"] = self._require_product_type(product_type)
+        if component_batch_ids is not None:
+            body["componentBatchIds"] = self._require_component_ids(component_batch_ids)
+        if dpp_metadata is not None:
+            body["dppMetadata"] = dict(dpp_metadata)
         response = self._request(
             "POST",
             BATCHES_PATH,
-            body={},
+            body=body,
             expected_status=HTTP_ACCEPTED,
             extra_headers={"Idempotency-Key": key},
+        )
+        return self._parse(response, CommandAccepted, "202 CommandAccepted")
+
+    def link_components(
+        self,
+        batch_id: str,
+        component_batch_ids: Sequence[str],
+        *,
+        idempotency_key: str,
+    ) -> CommandAccepted:
+        """Dopina komponenty do partii (`POST .../components`, DEC-18).
+
+        Wymaga tokenu operatora (`OPERATOR_ROLE`) i `Idempotency-Key`. `202` oznacza
+        przyjęcie polecenia `LINK_COMPONENTS`, nie zmianę projekcji - potwierdza ją
+        indexer po zdarzeniu łańcuchowym.
+        """
+        if self._token is None:
+            raise ValueError("dopięcie komponentów wymaga tokenu Bearer operatora")
+        text = self._require_batch_id(batch_id)
+        request = ComponentLinkRequest(
+            componentBatchIds=self._require_component_ids(component_batch_ids)
+        )
+        response = self._request(
+            "POST",
+            COMPONENTS_PATH.format(batch_id=text),
+            body=request.model_dump(mode="json"),
+            expected_status=HTTP_ACCEPTED,
+            extra_headers={"Idempotency-Key": self._require_idempotency_key(idempotency_key)},
+        )
+        return self._parse(response, CommandAccepted, "202 CommandAccepted")
+
+    def recall_batch(
+        self,
+        batch_id: str,
+        *,
+        reason_hash: str,
+        reason_cid: str,
+        idempotency_key: str,
+    ) -> CommandAccepted:
+        """Ogłasza akcję serwisową (`POST .../recall`, DEC-18).
+
+        Wymaga tokenu (`OPERATOR_ROLE` albo `QA_INSPECTOR_ROLE`) i `Idempotency-Key`.
+        Uzasadnienie: `reasonHash` (`bytes32`) i `reasonCid` (dokument powodu w IPFS).
+        """
+        if self._token is None:
+            raise ValueError("akcja serwisowa wymaga tokenu Bearer")
+        text = self._require_batch_id(batch_id)
+        request = RecallRequest(reasonHash=reason_hash.lower(), reasonCid=reason_cid)
+        response = self._request(
+            "POST",
+            RECALL_PATH.format(batch_id=text),
+            body=request.model_dump(mode="json"),
+            expected_status=HTTP_ACCEPTED,
+            extra_headers={"Idempotency-Key": self._require_idempotency_key(idempotency_key)},
         )
         return self._parse(response, CommandAccepted, "202 CommandAccepted")
 
@@ -588,6 +704,48 @@ class SimulatorApiClient:
         if not text or "/" in text or any(character.isspace() for character in text):
             raise ValueError("commandId musi być niepustym identyfikatorem bez spacji i '/'")
         return text
+
+    @staticmethod
+    def _require_idempotency_key(idempotency_key: str) -> str:
+        """Waliduje `Idempotency-Key`: 8..128 znaków po przycięciu."""
+        key = idempotency_key.strip() if isinstance(idempotency_key, str) else ""
+        if not 8 <= len(key) <= 128:
+            raise ValueError("Idempotency-Key musi mieć 8..128 znaków")
+        return key
+
+    @staticmethod
+    def _require_batch_id(batch_id: str) -> str:
+        """Waliduje `batchId` w ścieżce: `0x` + 64 znaki hex (małymi literami)."""
+        text = batch_id.strip().lower() if isinstance(batch_id, str) else ""
+        if not re.fullmatch(HEX_32_PATTERN, text):
+            raise ValueError("batchId musi być 0x + 64 znaki hex")
+        return text
+
+    @staticmethod
+    def _require_product_type(product_type: str) -> str:
+        """Waliduje `productType` (`^[A-Z0-9_-]{2,32}$`, DEC-18)."""
+        if not isinstance(product_type, str) or not re.fullmatch(
+            PRODUCT_TYPE_PATTERN, product_type
+        ):
+            raise ValueError("productType musi pasować do ^[A-Z0-9_-]{2,32}$")
+        return product_type
+
+    @staticmethod
+    def _require_component_ids(component_batch_ids: Sequence[str]) -> list[str]:
+        """Waliduje listę `componentBatchIds`: 1..50 unikalnych `bytes32` (małe litery)."""
+        if isinstance(component_batch_ids, (str, bytes)):
+            raise ValueError("componentBatchIds musi być listą identyfikatorów bytes32")
+        ids = [str(item).lower() for item in component_batch_ids]
+        if not 1 <= len(ids) <= MAX_COMPONENT_BATCH_IDS:
+            raise ValueError(
+                f"componentBatchIds musi mieć 1..{MAX_COMPONENT_BATCH_IDS} pozycji"
+            )
+        if len(set(ids)) != len(ids):
+            raise ValueError("componentBatchIds muszą być unikalne")
+        for item in ids:
+            if not re.fullmatch(HEX_32_PATTERN, item):
+                raise ValueError("componentBatchIds muszą być bytes32 (0x + 64 hex)")
+        return ids
 
     def _headers(self) -> dict[str, str]:
         """Nagłówki żądania: JSON, User-Agent i opcjonalny token Bearer."""

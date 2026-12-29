@@ -61,6 +61,10 @@ beforeEach(() => {
     batchNumber: candidate.batchNumber,
     completed: false,
     nextStage: 3,
+    productType: 'EBIKE',
+    componentCount: 0,
+    usedInCount: 0,
+    recalled: false,
     projection: { lastIndexedBlock: 50, requiredConfirmations: 1, stale: false },
   })
 })

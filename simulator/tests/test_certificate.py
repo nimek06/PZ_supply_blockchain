@@ -127,7 +127,7 @@ def test_stage_mask_matches_the_contract_encoding() -> None:
         ("allowedStageIds", []),
         ("allowedStageIds", [0, 0]),
         ("allowedStageIds", [1, 0]),
-        ("allowedStageIds", [0, 1, 4]),
+        ("allowedStageIds", [0, 1, 5]),
         ("unknownField", 1),
     ],
 )

@@ -108,6 +108,11 @@ public class SubmitStageService {
         });
 
         profileValidator.validate(report);
+        boolean transitCheckpoint = isTransitCheckpoint(report);
+        if (transitCheckpoint && !report.qaPassed()) {
+            throw new DomainException(ErrorCode.SCHEMA_VIOLATION,
+                    "transit checkpoint requires qaPassed=true");
+        }
 
         StationCertificate certificate = certificateRepository
                 .findById(request.stationCertificateId())
@@ -202,7 +207,10 @@ public class SubmitStageService {
             return;
         }
         if (latest.status() == CommandStatus.CONFIRMED) {
-            if (latest.outcome() == CommandOutcome.REJECTED) {
+            if (latest.outcome() == CommandOutcome.REJECTED
+                    || (commandRepository.isTransitStage(latest.id())
+                            && (latest.outcome() == null
+                                    || latest.outcome() == CommandOutcome.ACCEPTED))) {
                 return;
             }
             throw new DomainException(ErrorCode.STAGE_ALREADY_COMPLETED,
@@ -235,6 +243,11 @@ public class SubmitStageService {
         long deadline = command.deadline();
         Long retryAllowedAfter = command.retryAllowedAfter();
         return retryAllowedAfter == null ? deadline : Math.max(deadline, retryAllowedAfter);
+    }
+
+    private static boolean isTransitCheckpoint(TelemetryReport report) {
+        Object delivered = report.measurements().get("delivered");
+        return Boolean.FALSE.equals(delivered);
     }
 
     private static ErrorCode mapCertificateReason(StationIdentityVerification.Reason reason) {

@@ -78,6 +78,42 @@ class KuboReportStorageTest {
     }
 
     @Test
+    void fetchReadsExactBytesByCid() {
+        expectCat().andExpect(queryParam("arg", CID))
+                .andExpect(queryParam("length", "1025"))
+                .andRespond(withSuccess(REPORT, MediaType.APPLICATION_OCTET_STREAM));
+
+        assertThat(storage.fetch(CID)).isEqualTo(REPORT);
+        server.verify();
+    }
+
+    @Test
+    void fetchRejectsInvalidCidWithoutCallingKubo() {
+        assertReason(() -> storage.fetch("not-a-cid"), Reason.REJECTED);
+        assertReason(() -> storage.fetch(null), Reason.REJECTED);
+        server.verify();
+    }
+
+    @Test
+    void fetchMapsHttpFailures() {
+        expectCat().andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
+        assertReason(() -> storage.fetch(CID), Reason.UNAVAILABLE);
+    }
+
+    @Test
+    void fetchMapsNotFoundToRejected() {
+        expectCat().andRespond(withStatus(HttpStatus.NOT_FOUND));
+        assertReason(() -> storage.fetch(CID), Reason.REJECTED);
+    }
+
+    @Test
+    void fetchRejectsEmptyDocument() {
+        expectCat().andRespond(withSuccess(new byte[0], MediaType.APPLICATION_OCTET_STREAM));
+
+        assertReason(() -> storage.fetch(CID), Reason.INVALID_RESPONSE);
+    }
+
+    @Test
     void rejectsEmptyAndTooLargeReportsWithoutCallingKubo() {
         assertReason(() -> storage.store(new byte[0]), Reason.REJECTED);
         assertReason(() -> storage.store(null), Reason.REJECTED);

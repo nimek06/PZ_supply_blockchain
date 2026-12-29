@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import pl.pz.supplyblockchain.application.ports.BatchGenealogyEntry;
 import pl.pz.supplyblockchain.application.ports.BatchGenealogyRepository;
+import pl.pz.supplyblockchain.application.ports.ComponentLink;
 import pl.pz.supplyblockchain.application.ports.HistoryCursorPosition;
 import pl.pz.supplyblockchain.application.ports.ImpactedBatchEntry;
 import pl.pz.supplyblockchain.application.ports.RecalledComponentEntry;
@@ -300,5 +301,73 @@ public class JdbcBatchGenealogyRepository implements BatchGenealogyRepository {
                 rs.getLong("block_timestamp"),
                 rs.getLong("transaction_index"),
                 rs.getLong("log_index"));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isComponentLinked(
+            DeploymentId deploymentId, String parentBatchId, String componentBatchId) {
+        Boolean linked = jdbcTemplate.queryForObject(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM batch_components
+                     WHERE chain_id = ? AND contract_address = ?
+                       AND parent_batch_id = ? AND component_batch_id = ?)
+                """,
+                Boolean.class,
+                deploymentId.chainId(),
+                deploymentId.contractAddress(),
+                parentBatchId,
+                componentBatchId);
+        return Boolean.TRUE.equals(linked);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean wouldCreateCycle(
+            DeploymentId deploymentId, String parentBatchId, String componentBatchId) {
+        Boolean cycle = jdbcTemplate.queryForObject(
+                """
+                WITH RECURSIVE reach(batch_id, visited) AS (
+                    SELECT bc.component_batch_id,
+                           ARRAY[?::VARCHAR, bc.component_batch_id]::VARCHAR[]
+                      FROM batch_components bc
+                     WHERE bc.chain_id = ? AND bc.contract_address = ?
+                       AND bc.parent_batch_id = ?
+                    UNION ALL
+                    SELECT bc.component_batch_id,
+                           r.visited || bc.component_batch_id
+                      FROM batch_components bc
+                      JOIN reach r ON bc.parent_batch_id = r.batch_id
+                     WHERE bc.chain_id = ? AND bc.contract_address = ?
+                       AND NOT (bc.component_batch_id = ANY(r.visited))
+                )
+                SELECT EXISTS (SELECT 1 FROM reach WHERE batch_id = ?)
+                """,
+                Boolean.class,
+                componentBatchId,
+                deploymentId.chainId(),
+                deploymentId.contractAddress(),
+                componentBatchId,
+                deploymentId.chainId(),
+                deploymentId.contractAddress(),
+                parentBatchId);
+        return Boolean.TRUE.equals(cycle);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ComponentLink> findAllComponentLinks(DeploymentId deploymentId) {
+        return jdbcTemplate.query(
+                """
+                SELECT parent_batch_id, component_batch_id
+                  FROM batch_components
+                 WHERE chain_id = ? AND contract_address = ?
+                """,
+                (rs, rowNum) -> new ComponentLink(
+                        rs.getString("parent_batch_id").toLowerCase(Locale.ROOT),
+                        rs.getString("component_batch_id").toLowerCase(Locale.ROOT)),
+                deploymentId.chainId(),
+                deploymentId.contractAddress());
     }
 }

@@ -209,6 +209,167 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /api/v1/batches/{batchId}/components:
+    get:
+      tags: [batches]
+      operationId: getBatchComponents
+      summary: Strona komponentów partii (publiczna, DEC-18)
+      description: |
+        Zwraca komponenty przypięte do partii (relacja wiele-do-wielu), posortowane stabilnie.
+        Po reorganizacji stary kursor może zwrócić `400` z kodem `CURSOR_STALE`.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/BatchId'
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: productType
+          in: query
+          description: Opcjonalny filtr typu produktu komponentu
+          schema: { $ref: '#/components/schemas/ProductType' }
+      responses:
+        '200':
+          description: Strona komponentów
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ComponentPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    post:
+      tags: [batches]
+      operationId: linkBatchComponents
+      summary: Dopięcie komponentów do partii (OPERATOR_ROLE, DEC-18)
+      description: |
+        Polecenie `LINK_COMPONENTS`; `202` oznacza przyjęcie polecenia, nie zmianę projekcji.
+        Końcowy stan potwierdza indekser po zdarzeniu łańcuchowym. Ten sam `Idempotency-Key`
+        z inną treścią zwraca `409 IDEMPOTENCY_CONFLICT`.
+      parameters:
+        - $ref: '#/components/parameters/BatchId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ComponentLinkRequest' }
+      responses:
+        '202':
+          description: Polecenie LINK_COMPONENTS przyjęte
+          headers:
+            Location: { $ref: '#/components/headers/CommandLocation' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandAccepted' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Konflikt idempotencji (`IDEMPOTENCY_CONFLICT`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /api/v1/batches/{batchId}/used-in:
+    get:
+      tags: [batches]
+      operationId: getBatchUsedIn
+      summary: Strona partii nadrzędnych, w których użyto tej partii (publiczna, DEC-18)
+      description: |
+        Genealogia odwrotna dla komponentu. `batchId` w ścieżce jest identyfikatorem komponentu.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/BatchId'
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: productType
+          in: query
+          description: Opcjonalny filtr typu produktu partii nadrzędnej
+          schema: { $ref: '#/components/schemas/ProductType' }
+      responses:
+        '200':
+          description: Strona partii nadrzędnych
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ComponentPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /api/v1/batches/{batchId}/recall:
+    post:
+      tags: [batches]
+      operationId: recallBatch
+      summary: Natychmiastowe wycofanie partii (OPERATOR_ROLE lub QA_INSPECTOR_ROLE, DEC-18)
+      description: |
+        Polecenie `RECALL_BATCH`; `202` oznacza przyjęcie polecenia. Uzasadnienie jest
+        adresowane przez `reasonHash` (bytes32) i `reasonCid` (dokument w IPFS).
+        Uprawniony jest operator albo inspektor QA; identyczny `Idempotency-Key` zwraca to samo polecenie.
+      parameters:
+        - $ref: '#/components/parameters/BatchId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecallRequest' }
+      responses:
+        '202':
+          description: Polecenie RECALL_BATCH przyjęte
+          headers:
+            Location: { $ref: '#/components/headers/CommandLocation' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandAccepted' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Konflikt idempotencji (`IDEMPOTENCY_CONFLICT`)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /api/v1/batches/{batchId}/recall-status:
+    get:
+      tags: [batches]
+      operationId: getBatchRecallStatus
+      summary: Status wycofania partii, bezpośredni i przez komponenty (publiczna, DEC-18)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/BatchId'
+      responses:
+        '200':
+          description: Status wycofania
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecallStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /api/v1/batches/{batchId}/impact:
+    get:
+      tags: [batches]
+      operationId: getBatchImpact
+      summary: Wpływ wycofania komponentu na partie nadrzędne (publiczna, DEC-18)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/BatchId'
+      responses:
+        '200':
+          description: Wpływ wycofania
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecallImpact' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /api/v1/batches/{batchId}/stages:
     post:
       tags: [stages]
@@ -459,6 +620,15 @@ components:
       in: header
       required: true
       schema: { type: string, minLength: 8, maxLength: 128 }
+    PageLimit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+    Cursor:
+      name: cursor
+      in: query
+      description: Nieprzezroczysty kursor z poprzedniej odpowiedzi
+      schema: { type: string, maxLength: 512 }
 
   headers:
     CommandLocation:
@@ -521,11 +691,15 @@ components:
     StageId:
       type: integer
       minimum: 0
-      maximum: 3
-      description: '0 PREPARATION, 1 ASSEMBLY, 2 QUALITY_CONTROL, 3 PACKAGING'
+      maximum: 4
+      description: '0 PREPARATION, 1 ASSEMBLY, 2 QUALITY_CONTROL, 3 PACKAGING, 4 DELIVERY'
     StageCode:
       type: string
-      enum: [PREPARATION, ASSEMBLY, QUALITY_CONTROL, PACKAGING]
+      enum: [PREPARATION, ASSEMBLY, QUALITY_CONTROL, PACKAGING, DELIVERY]
+    ProductType:
+      type: string
+      pattern: '^[A-Z0-9_-]{2,32}$'
+      examples: ['EBIKE', 'BATTERY', 'SCREWS']
     UnixSeconds:
       type: integer
       minimum: 0
@@ -613,11 +787,107 @@ components:
     CreateBatchRequest:
       type: object
       additionalProperties: false
-      description: Pusty obiekt jest dozwolony; numer partii nadaje backend.
-      properties: {}
+      description: |
+        Pusty obiekt jest dozwolony; numer partii nadaje backend. Pola DEC-18 są opcjonalne,
+        więc stare żądania pozostają ważne. `componentBatchIds` muszą być unikalne (maks. 50).
+      properties:
+        productType:
+          allOf: [{ $ref: '#/components/schemas/ProductType' }]
+          default: EBIKE
+          description: Typ produktu; domyślnie `EBIKE` dla wstecznej zgodności.
+        componentBatchIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Bytes32' }
+          description: Początkowe komponenty partii (DEC-18).
+        dppMetadata:
+          $ref: '#/components/schemas/DppMetadata'
+    DppMetadata:
+      type: object
+      description: |
+        Dokument paszportu produktu (DEC-18), kanonizowany JCS i przypinany w IPFS.
+        Sekcje zgodne z ESPR (EU 2024/1781) i EU Battery Passport (2023/1542) dla baterii LMT.
+        Backend zapisuje `dppMetadataHash` i `dppIpfsCid`; dokument nie jest publicznym
+        polem odpowiedzi.
+      required: [dppSchemaVersion, standard, product, economicOperator]
+      additionalProperties: true
+      properties:
+        dppSchemaVersion: { type: integer, const: 1 }
+        standard:
+          type: string
+          description: 'Identyfikator standardu, np. EU-ESPR-2024-1781-DEMO lub EU-BATTERY-2023-1542-LMT-DEMO'
+        product:
+          type: object
+          required: [productType, name]
+          additionalProperties: true
+          properties:
+            productType: { $ref: '#/components/schemas/ProductType' }
+            name: { type: string }
+            model: { type: string }
+            gtin: { type: string }
+            serialRange: { type: string }
+            batchQuantity: { type: integer, minimum: 1 }
+        economicOperator:
+          type: object
+          required: [manufacturer, countryCode]
+          additionalProperties: true
+          properties:
+            manufacturer: { type: string }
+            countryCode: { type: string }
+            eori: { type: string }
+            contactEmail: { type: string }
+        sustainability:
+          type: object
+          additionalProperties: true
+          description: Sekcja ESPR - ślad węglowy, materiały i zawartość recyklatu.
+          properties:
+            carbonFootprintKgCo2e: { type: number }
+            carbonFootprintScope: { type: string }
+            recycledContentPercent: { type: number }
+            materials:
+              type: array
+              items:
+                type: object
+                additionalProperties: true
+                properties:
+                  name: { type: string }
+                  sharePercent: { type: number }
+                  recycledPercent: { type: number }
+        circularity:
+          type: object
+          additionalProperties: true
+          description: Sekcja ESPR - naprawialność, części zamienne, demontaż i recykling.
+        compliance:
+          type: object
+          additionalProperties: true
+          description: Sekcja ESPR - oznaczenia CE, normy odniesienia i disclaimer.
+        batteryPassport:
+          type: object
+          additionalProperties: true
+          description: Sekcja EU Battery Passport (2023/1542) dla baterii LMT.
+    ComponentLinkRequest:
+      type: object
+      additionalProperties: false
+      required: [componentBatchIds]
+      properties:
+        componentBatchIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Bytes32' }
+    RecallRequest:
+      type: object
+      additionalProperties: false
+      required: [reasonHash, reasonCid]
+      properties:
+        reasonHash: { $ref: '#/components/schemas/Bytes32' }
+        reasonCid: { $ref: '#/components/schemas/Cid' }
     CommandType:
       type: string
-      enum: [CREATE_BATCH, STAGE]
+      enum: [CREATE_BATCH, STAGE, LINK_COMPONENTS, RECALL_BATCH]
     CommandState:
       type: string
       enum: [ACCEPTED, PINNING, WAITING_FOR_QA, READY_TO_SUBMIT, SUBMITTED, CONFIRMED, FAILED]
@@ -703,16 +973,170 @@ components:
     # ------------------------------------------------------------ partie
     BatchResponse:
       type: object
-      required: [batchId, batchNumber, completed, nextStage, projection]
+      required: [batchId, batchNumber, completed, nextStage, productType, componentCount, usedInCount, recalled, projection]
       properties:
         batchId: { $ref: '#/components/schemas/Bytes32' }
         batchNumber: { $ref: '#/components/schemas/BatchNumber' }
         completed: { type: boolean }
         nextStage:
-          description: Oczekiwany etap; `null` dla zakończonej partii (nie pokazuj wartości 4)
+          description: Oczekiwany etap; `null` dla zakończonej partii (nie pokazuj wartości 5)
           oneOf:
             - $ref: '#/components/schemas/StageId'
             - type: 'null'
+        productType: { $ref: '#/components/schemas/ProductType' }
+        dppMetadataHash:
+          oneOf:
+            - $ref: '#/components/schemas/Bytes32'
+            - type: 'null'
+          description: Keccak-256 JCS dokumentu DPP; `null` dla partii bez `dppMetadata`
+        dppIpfsCid:
+          oneOf:
+            - $ref: '#/components/schemas/Cid'
+            - type: 'null'
+        componentCount: { type: integer, minimum: 0 }
+        usedInCount: { type: integer, minimum: 0 }
+        recalled: { type: boolean }
+        recallReasonHash:
+          oneOf:
+            - $ref: '#/components/schemas/Bytes32'
+            - type: 'null'
+        recallReasonCid:
+          oneOf:
+            - $ref: '#/components/schemas/Cid'
+            - type: 'null'
+        projection:
+          $ref: '#/components/schemas/ProjectionFreshness'
+    ComponentItem:
+      type: object
+      required: [batchId, batchNumber, productType, completed, recalled, txHash, blockNumber, blockTimestamp]
+      properties:
+        batchId: { $ref: '#/components/schemas/Bytes32' }
+        batchNumber: { $ref: '#/components/schemas/BatchNumber' }
+        productType: { $ref: '#/components/schemas/ProductType' }
+        completed: { type: boolean }
+        recalled: { type: boolean }
+        txHash:
+          oneOf:
+            - $ref: '#/components/schemas/Bytes32'
+            - type: 'null'
+          description: Transakcja potwierdzająca relację genealogii; nigdy fikcyjna
+        blockNumber: { type: integer, minimum: 0 }
+        blockTimestamp: { $ref: '#/components/schemas/UnixSeconds' }
+    ComponentPage:
+      type: object
+      required: [items, nextCursor, projection]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ComponentItem' }
+        nextCursor:
+          type:
+            - string
+            - 'null'
+        projection:
+          $ref: '#/components/schemas/ProjectionFreshness'
+    RecalledComponent:
+      type: object
+      required: [depth, batchId, batchNumber, productType]
+      properties:
+        depth: { type: integer, minimum: 0 }
+        batchId: { $ref: '#/components/schemas/Bytes32' }
+        batchNumber: { $ref: '#/components/schemas/BatchNumber' }
+        productType: { $ref: '#/components/schemas/ProductType' }
+        recallReasonHash:
+          oneOf:
+            - $ref: '#/components/schemas/Bytes32'
+            - type: 'null'
+        recallReasonCid:
+          oneOf:
+            - $ref: '#/components/schemas/Cid'
+            - type: 'null'
+        recallBlockNumber:
+          oneOf:
+            - $ref: '#/components/schemas/UnixSeconds'
+            - type: 'null'
+        recallBlockTimestamp:
+          oneOf:
+            - $ref: '#/components/schemas/UnixSeconds'
+            - type: 'null'
+        recallTxHash:
+          oneOf:
+            - $ref: '#/components/schemas/Bytes32'
+            - type: 'null'
+    RecallStatus:
+      type: object
+      required: [batchId, batchNumber, directlyRecalled, anyComponentRecalled, recalledComponents, projection]
+      properties:
+        batchId: { $ref: '#/components/schemas/Bytes32' }
+        batchNumber: { $ref: '#/components/schemas/BatchNumber' }
+        directlyRecalled: { type: boolean }
+        anyComponentRecalled: { type: boolean }
+        recallReasonHash:
+          oneOf:
+            - $ref: '#/components/schemas/Bytes32'
+            - type: 'null'
+        recallReasonCid:
+          oneOf:
+            - $ref: '#/components/schemas/Cid'
+            - type: 'null'
+        recallBlockNumber:
+          oneOf:
+            - $ref: '#/components/schemas/UnixSeconds'
+            - type: 'null'
+        recallBlockTimestamp:
+          oneOf:
+            - $ref: '#/components/schemas/UnixSeconds'
+            - type: 'null'
+        recallTxHash:
+          oneOf:
+            - $ref: '#/components/schemas/Bytes32'
+            - type: 'null'
+        recalledComponents:
+          type: array
+          items: { $ref: '#/components/schemas/RecalledComponent' }
+        projection:
+          $ref: '#/components/schemas/ProjectionFreshness'
+    ImpactedBatch:
+      type: object
+      required: [depth, batchId, batchNumber, productType, completed, recalled]
+      properties:
+        depth: { type: integer, minimum: 0 }
+        batchId: { $ref: '#/components/schemas/Bytes32' }
+        batchNumber: { $ref: '#/components/schemas/BatchNumber' }
+        productType: { $ref: '#/components/schemas/ProductType' }
+        completed: { type: boolean }
+        recalled: { type: boolean }
+        lastStageId:
+          oneOf:
+            - $ref: '#/components/schemas/StageId'
+            - type: 'null'
+        lastStageCode:
+          oneOf:
+            - $ref: '#/components/schemas/StageCode'
+            - type: 'null'
+        lastOutcome:
+          oneOf:
+            - $ref: '#/components/schemas/HistoryOutcome'
+            - type: 'null'
+        lastCid:
+          oneOf:
+            - $ref: '#/components/schemas/Cid'
+            - type: 'null'
+        lastBlockTimestamp:
+          oneOf:
+            - $ref: '#/components/schemas/UnixSeconds'
+            - type: 'null'
+    RecallImpact:
+      type: object
+      required: [sourceBatchId, sourceBatchNumber, sourceProductType, sourceRecalled, impactedBatches, projection]
+      properties:
+        sourceBatchId: { $ref: '#/components/schemas/Bytes32' }
+        sourceBatchNumber: { $ref: '#/components/schemas/BatchNumber' }
+        sourceProductType: { $ref: '#/components/schemas/ProductType' }
+        sourceRecalled: { type: boolean }
+        impactedBatches:
+          type: array
+          items: { $ref: '#/components/schemas/ImpactedBatch' }
         projection:
           $ref: '#/components/schemas/ProjectionFreshness'
     ProjectionFreshness:
@@ -725,15 +1149,19 @@ components:
         stale:
           type: boolean
           description: true, gdy indexer nie nadąża lub RPC jest niedostępne
+    HistoryOutcome:
+      type: string
+      enum: [COMPLETED, REJECTED, IN_TRANSIT]
+      description: |
+        `IN_TRANSIT` dla potwierdzonego checkpointu transportu, który nie zamyka etapu 4
+        (nie mylić z `CommandStatus.outcome`, które pozostaje ACCEPTED/REJECTED).
     HistoryEntry:
       type: object
       required: [stageId, stageCode, outcome, reportHash, cid, station, txHash, blockNumber, blockTimestamp, logIndex, confirmations, confirmed]
       properties:
         stageId: { $ref: '#/components/schemas/StageId' }
         stageCode: { $ref: '#/components/schemas/StageCode' }
-        outcome:
-          type: string
-          enum: [COMPLETED, REJECTED]
+        outcome: { $ref: '#/components/schemas/HistoryOutcome' }
         reportHash: { $ref: '#/components/schemas/Bytes32' }
         cid: { $ref: '#/components/schemas/Cid' }
         station: { $ref: '#/components/schemas/Address' }

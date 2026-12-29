@@ -366,7 +366,7 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
         List<CommandCandidate> candidates = jdbcTemplate.query(
                 """
                 SELECT c.id, c.type, c.batch_id, c.batch_number, c.stage_id,
-                       c.station_address, c.report_hash, c.cid
+                       c.station_address, c.report_hash, c.cid, c.report_json
                   FROM transaction_attempts ta
                   JOIN commands c ON c.id = ta.command_id
                  WHERE lower(ta.tx_hash) = ?
@@ -380,7 +380,8 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
                         (Integer) rs.getObject("stage_id"),
                         rs.getString("station_address"),
                         rs.getString("report_hash"),
-                        rs.getString("cid")),
+                        rs.getString("cid"),
+                        rs.getString("report_json")),
                 event.transactionHash().toLowerCase(Locale.ROOT),
                 deploymentId.chainId(),
                 deploymentId.contractAddress());
@@ -398,12 +399,24 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
         return null;
     }
 
-    private static boolean matches(CommandCandidate command, ChainEvent event) {
+    private boolean matches(CommandCandidate command, ChainEvent event) {
         if ("BatchCreated".equals(event.eventType())) {
             return "CREATE_BATCH".equals(command.type())
                     && equalHex(command.batchId(), event.batchId())
                     && command.batchNumber() != null
                     && command.batchNumber().equals(event.batchNumber());
+        }
+        if ("BatchComponentLinked".equals(event.eventType())) {
+            return "LINK_COMPONENTS".equals(command.type())
+                    && equalHex(command.batchId(), event.batchId())
+                    && containsComponent(command.reportJson(), event.componentBatchId());
+        }
+        if ("BatchRecalled".equals(event.eventType())) {
+            return "RECALL_BATCH".equals(command.type())
+                    && equalHex(command.batchId(), event.batchId())
+                    && equalHex(command.reportHash(), event.recallReasonHash())
+                    && command.cid() != null
+                    && command.cid().equals(event.recallReasonCid());
         }
         if (!"STAGE".equals(command.type())
                 || !equalHex(command.batchId(), event.batchId())
@@ -416,16 +429,40 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
         return command.cid() == null || command.cid().equals(event.cid());
     }
 
+    private boolean containsComponent(String reportJson, String componentBatchId) {
+        if (reportJson == null || reportJson.isBlank() || componentBatchId == null) {
+            return false;
+        }
+        try {
+            JsonNode components = objectMapper.readTree(reportJson).path("componentBatchIds");
+            if (!components.isArray()) {
+                return false;
+            }
+            for (JsonNode item : components) {
+                if (item.isString() && item.asString().equalsIgnoreCase(componentBatchId)) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (RuntimeException exception) {
+            return false;
+        }
+    }
+
     private void updateCommandStatus(UUID commandId, ChainEvent event) {
         if (commandId == null) {
             return;
         }
-        String outcome = "StageRejected".equals(event.eventType()) ? "REJECTED" : "ACCEPTED";
+        String outcome = switch (event.eventType()) {
+            case "StageRejected" -> "REJECTED";
+            case "TransitCheckpointRecorded" -> null;
+            default -> "ACCEPTED";
+        };
         jdbcTemplate.update(
                 """
                 UPDATE commands
                    SET status = 'CONFIRMED',
-                       outcome = ?,
+                       outcome = CAST(? AS VARCHAR),
                        failure_code = NULL,
                        retry_allowed_after = NULL,
                        retry_at = NULL,
@@ -687,6 +724,7 @@ public class JdbcChainEventStore implements ChainEventStore, BatchProjectionRepo
             Integer stageId,
             String stationAddress,
             String reportHash,
-            String cid) {
+            String cid,
+            String reportJson) {
     }
 }

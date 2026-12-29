@@ -85,9 +85,9 @@
           "items": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 3
+            "maximum": 4
           },
-          "description": "Dozwolone etapy 0..3, bez powtórzeń; aplikacja utrzymuje kolejność rosnącą i musi ona odpowiadać stageMask w rejestrze on-chain."
+          "description": "Dozwolone etapy 0..4 (0..3 produkcja, 4 DELIVERY z DEC-18), bez powtórzeń; aplikacja utrzymuje kolejność rosnącą i musi ona odpowiadać stageMask w rejestrze on-chain."
         }
       }
     }

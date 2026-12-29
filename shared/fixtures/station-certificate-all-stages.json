@@ -1,0 +1,76 @@
+{
+  "fixtureVersion": 1,
+  "description": "Certyfikat stacji z maską wszystkich pięciu etapów (0..4, stageMask 0x1F) dla scenariuszy DEC-18 (logistyka, etap 4 DELIVERY). Ten sam wystawca (Anvil #0), stationId i adres stacji co w certyfikacie bazowym. stageMask 31 = bity 0..4. Klucze to publiczne klucze deweloperskie Anvil - nie zasilaj ich na Amoy.",
+  "domainTypeString": "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)",
+  "domain": {
+    "name": "SupplyChainStationRegistry",
+    "version": "1",
+    "chainId": 31337,
+    "verifyingContract": "0x5fbdb2315678afecb367f032d93f642f64180aa3"
+  },
+  "certificate": {
+    "certificateVersion": 1,
+    "payload": {
+      "schemaVersion": 1,
+      "certificateId": "0x7da61d7cec8038bf1de1378622332cb110bd86eb032325bd990c6404f9a4c876",
+      "stationId": "0x071dc5a525d6ea42c4b169703ea5c1776b953512942daac912791c213858f46c",
+      "stationAddress": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+      "issuerAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "chainId": 31337,
+      "verifyingContract": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+      "issuedAt": 1800000000,
+      "expiresAt": 1831536000,
+      "allowedStageIds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    "payloadHash": "0x2c83bdf5cfd8c7d6157041498fc9f40edd4d74023950dcb745b5e790a7032015",
+    "signature": "0xaff09edf6e6a5618de6e636a5583f480b20eb1768ec86ed7371faaa02fa4827a185966f502db2dfc13d2220351ace0030287ae37db99a3f0ec411710524540c11b"
+  },
+  "canonicalPayloadJcs": "{\"allowedStageIds\":[0,1,2,3,4],\"certificateId\":\"0x7da61d7cec8038bf1de1378622332cb110bd86eb032325bd990c6404f9a4c876\",\"chainId\":31337,\"expiresAt\":1831536000,\"issuedAt\":1800000000,\"issuerAddress\":\"0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266\",\"schemaVersion\":1,\"stationAddress\":\"0x70997970c51812dc3a010c7d01b50e0d17dc79c8\",\"stationId\":\"0x071dc5a525d6ea42c4b169703ea5c1776b953512942daac912791c213858f46c\",\"verifyingContract\":\"0x5fbdb2315678afecb367f032d93f642f64180aa3\"}",
+  "certificateSignature": {
+    "typeString": "StationCertificate(bytes32 payloadHash)",
+    "types": {
+      "EIP712Domain": [
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "version",
+          "type": "string"
+        },
+        {
+          "name": "chainId",
+          "type": "uint256"
+        },
+        {
+          "name": "verifyingContract",
+          "type": "address"
+        }
+      ],
+      "StationCertificate": [
+        {
+          "name": "payloadHash",
+          "type": "bytes32"
+        }
+      ]
+    },
+    "message": {
+      "payloadHash": "0x2c83bdf5cfd8c7d6157041498fc9f40edd4d74023950dcb745b5e790a7032015"
+    },
+    "digest": "0x59e09b7dba9581b51952f20c8928c20ddabcda612fe26cfbaf625797d75f0e63",
+    "signature": "0xaff09edf6e6a5618de6e636a5583f480b20eb1768ec86ed7371faaa02fa4827a185966f502db2dfc13d2220351ace0030287ae37db99a3f0ec411710524540c11b",
+    "signer": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+  },
+  "registryCall": {
+    "station": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+    "stationId": "0x071dc5a525d6ea42c4b169703ea5c1776b953512942daac912791c213858f46c",
+    "expiresAt": 1831536000,
+    "stageMask": 31
+  }
+}

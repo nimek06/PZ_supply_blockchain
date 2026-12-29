@@ -9,5 +9,13 @@ import pl.pz.supplyblockchain.domain.StageCommand;
 public record WorkerCommandPayload(
         StageCommand command,
         byte[] reportJcs,
-        String stationSignature) {
+        String stationSignature,
+        String reportJson) {
+
+    public WorkerCommandPayload(
+            StageCommand command,
+            byte[] reportJcs,
+            String stationSignature) {
+        this(command, reportJcs, stationSignature, null);
+    }
 }

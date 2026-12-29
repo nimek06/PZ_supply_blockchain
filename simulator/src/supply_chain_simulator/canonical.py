@@ -14,7 +14,7 @@ from typing import Any
 import rfc8785
 from eth_utils import keccak
 
-from supply_chain_simulator.models import Report, report_payload
+from supply_chain_simulator.models import DeliveryReport, Report, report_payload
 
 
 def canonical_bytes(payload: Mapping[str, Any]) -> bytes:
@@ -48,6 +48,6 @@ def keccak256_text(text: str) -> str:
     return keccak256_hex(text.encode("utf-8"))
 
 
-def report_hash(report: Report) -> str:
-    """`reportHash` = Keccak-256 kanonicznych bajtów raportu."""
+def report_hash(report: Report | DeliveryReport) -> str:
+    """`reportHash` = Keccak-256 kanonicznych bajtów raportu (produkcja albo dostawa)."""
     return keccak256_hex(canonical_bytes(report_payload(report)))

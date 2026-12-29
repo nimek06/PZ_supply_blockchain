@@ -139,6 +139,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batches/{batchId}/components": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Strona komponentów partii (publiczna, DEC-18)
+         * @description Zwraca komponenty przypięte do partii (relacja wiele-do-wielu), posortowane stabilnie.
+         *     Po reorganizacji stary kursor może zwrócić `400` z kodem `CURSOR_STALE`.
+         */
+        get: operations["getBatchComponents"];
+        put?: never;
+        /**
+         * Dopięcie komponentów do partii (OPERATOR_ROLE, DEC-18)
+         * @description Polecenie `LINK_COMPONENTS`; `202` oznacza przyjęcie polecenia, nie zmianę projekcji.
+         *     Końcowy stan potwierdza indekser po zdarzeniu łańcuchowym. Ten sam `Idempotency-Key`
+         *     z inną treścią zwraca `409 IDEMPOTENCY_CONFLICT`.
+         */
+        post: operations["linkBatchComponents"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/batches/{batchId}/used-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Strona partii nadrzędnych, w których użyto tej partii (publiczna, DEC-18)
+         * @description Genealogia odwrotna dla komponentu. `batchId` w ścieżce jest identyfikatorem komponentu.
+         */
+        get: operations["getBatchUsedIn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/batches/{batchId}/recall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Natychmiastowe wycofanie partii (OPERATOR_ROLE lub QA_INSPECTOR_ROLE, DEC-18)
+         * @description Polecenie `RECALL_BATCH`; `202` oznacza przyjęcie polecenia. Uzasadnienie jest
+         *     adresowane przez `reasonHash` (bytes32) i `reasonCid` (dokument w IPFS).
+         *     Uprawniony jest operator albo inspektor QA; identyczny `Idempotency-Key` zwraca to samo polecenie.
+         */
+        post: operations["recallBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/batches/{batchId}/recall-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Status wycofania partii, bezpośredni i przez komponenty (publiczna, DEC-18) */
+        get: operations["getBatchRecallStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/batches/{batchId}/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Wpływ wycofania komponentu na partie nadrzędne (publiczna, DEC-18) */
+        get: operations["getBatchImpact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/batches/{batchId}/stages": {
         parameters: {
             query?: never;
@@ -294,10 +397,16 @@ export interface components {
         Signature: string;
         /** @example B-2026-0001 */
         BatchNumber: string;
-        /** @description 0 PREPARATION, 1 ASSEMBLY, 2 QUALITY_CONTROL, 3 PACKAGING */
+        /** @description 0 PREPARATION, 1 ASSEMBLY, 2 QUALITY_CONTROL, 3 PACKAGING, 4 DELIVERY */
         StageId: number;
         /** @enum {string} */
-        StageCode: "PREPARATION" | "ASSEMBLY" | "QUALITY_CONTROL" | "PACKAGING";
+        StageCode: "PREPARATION" | "ASSEMBLY" | "QUALITY_CONTROL" | "PACKAGING" | "DELIVERY";
+        /**
+         * @example EBIKE
+         * @example BATTERY
+         * @example SCREWS
+         */
+        ProductType: string;
         /** @description Unix time w sekundach (nie milisekundach) */
         UnixSeconds: number;
         /** @description CIDv0 lub CIDv1, bez URL bramki. Nie porównuj z `reportHash`. */
@@ -358,10 +467,88 @@ export interface components {
             chainId: number;
             verifyingContract: components["schemas"]["Address"];
         };
-        /** @description Pusty obiekt jest dozwolony; numer partii nadaje backend. */
-        CreateBatchRequest: Record<string, never>;
+        /**
+         * @description Pusty obiekt jest dozwolony; numer partii nadaje backend. Pola DEC-18 są opcjonalne,
+         *     więc stare żądania pozostają ważne. `componentBatchIds` muszą być unikalne (maks. 50).
+         */
+        CreateBatchRequest: {
+            /**
+             * @description Typ produktu; domyślnie `EBIKE` dla wstecznej zgodności.
+             * @default EBIKE
+             */
+            productType: components["schemas"]["ProductType"];
+            /** @description Początkowe komponenty partii (DEC-18). */
+            componentBatchIds?: components["schemas"]["Bytes32"][];
+            dppMetadata?: components["schemas"]["DppMetadata"];
+        };
+        /**
+         * @description Dokument paszportu produktu (DEC-18), kanonizowany JCS i przypinany w IPFS.
+         *     Sekcje zgodne z ESPR (EU 2024/1781) i EU Battery Passport (2023/1542) dla baterii LMT.
+         *     Backend zapisuje `dppMetadataHash` i `dppIpfsCid`; dokument nie jest publicznym
+         *     polem odpowiedzi.
+         */
+        DppMetadata: {
+            /** @constant */
+            dppSchemaVersion: 1;
+            /** @description Identyfikator standardu, np. EU-ESPR-2024-1781-DEMO lub EU-BATTERY-2023-1542-LMT-DEMO */
+            standard: string;
+            product: {
+                productType: components["schemas"]["ProductType"];
+                name: string;
+                model?: string;
+                gtin?: string;
+                serialRange?: string;
+                batchQuantity?: number;
+            } & {
+                [key: string]: unknown;
+            };
+            economicOperator: {
+                manufacturer: string;
+                countryCode: string;
+                eori?: string;
+                contactEmail?: string;
+            } & {
+                [key: string]: unknown;
+            };
+            /** @description Sekcja ESPR - ślad węglowy, materiały i zawartość recyklatu. */
+            sustainability?: {
+                carbonFootprintKgCo2e?: number;
+                carbonFootprintScope?: string;
+                recycledContentPercent?: number;
+                materials?: ({
+                    name?: string;
+                    sharePercent?: number;
+                    recycledPercent?: number;
+                } & {
+                    [key: string]: unknown;
+                })[];
+            } & {
+                [key: string]: unknown;
+            };
+            /** @description Sekcja ESPR - naprawialność, części zamienne, demontaż i recykling. */
+            circularity?: {
+                [key: string]: unknown;
+            };
+            /** @description Sekcja ESPR - oznaczenia CE, normy odniesienia i disclaimer. */
+            compliance?: {
+                [key: string]: unknown;
+            };
+            /** @description Sekcja EU Battery Passport (2023/1542) dla baterii LMT. */
+            batteryPassport?: {
+                [key: string]: unknown;
+            };
+        } & {
+            [key: string]: unknown;
+        };
+        ComponentLinkRequest: {
+            componentBatchIds: components["schemas"]["Bytes32"][];
+        };
+        RecallRequest: {
+            reasonHash: components["schemas"]["Bytes32"];
+            reasonCid: components["schemas"]["Cid"];
+        };
         /** @enum {string} */
-        CommandType: "CREATE_BATCH" | "STAGE";
+        CommandType: "CREATE_BATCH" | "STAGE" | "LINK_COMPONENTS" | "RECALL_BATCH";
         /** @enum {string} */
         CommandState: "ACCEPTED" | "PINNING" | "WAITING_FOR_QA" | "READY_TO_SUBMIT" | "SUBMITTED" | "CONFIRMED" | "FAILED";
         /**
@@ -417,8 +604,78 @@ export interface components {
             batchId: components["schemas"]["Bytes32"];
             batchNumber: components["schemas"]["BatchNumber"];
             completed: boolean;
-            /** @description Oczekiwany etap; `null` dla zakończonej partii (nie pokazuj wartości 4) */
+            /** @description Oczekiwany etap; `null` dla zakończonej partii (nie pokazuj wartości 5) */
             nextStage: components["schemas"]["StageId"] | null;
+            productType: components["schemas"]["ProductType"];
+            /** @description Keccak-256 JCS dokumentu DPP; `null` dla partii bez `dppMetadata` */
+            dppMetadataHash?: components["schemas"]["Bytes32"] | null;
+            dppIpfsCid?: components["schemas"]["Cid"] | null;
+            componentCount: number;
+            usedInCount: number;
+            recalled: boolean;
+            recallReasonHash?: components["schemas"]["Bytes32"] | null;
+            recallReasonCid?: components["schemas"]["Cid"] | null;
+            projection: components["schemas"]["ProjectionFreshness"];
+        };
+        ComponentItem: {
+            batchId: components["schemas"]["Bytes32"];
+            batchNumber: components["schemas"]["BatchNumber"];
+            productType: components["schemas"]["ProductType"];
+            completed: boolean;
+            recalled: boolean;
+            /** @description Transakcja potwierdzająca relację genealogii; nigdy fikcyjna */
+            txHash: components["schemas"]["Bytes32"] | null;
+            blockNumber: number;
+            blockTimestamp: components["schemas"]["UnixSeconds"];
+        };
+        ComponentPage: {
+            items: components["schemas"]["ComponentItem"][];
+            nextCursor: string | null;
+            projection: components["schemas"]["ProjectionFreshness"];
+        };
+        RecalledComponent: {
+            depth: number;
+            batchId: components["schemas"]["Bytes32"];
+            batchNumber: components["schemas"]["BatchNumber"];
+            productType: components["schemas"]["ProductType"];
+            recallReasonHash?: components["schemas"]["Bytes32"] | null;
+            recallReasonCid?: components["schemas"]["Cid"] | null;
+            recallBlockNumber?: components["schemas"]["UnixSeconds"] | null;
+            recallBlockTimestamp?: components["schemas"]["UnixSeconds"] | null;
+            recallTxHash?: components["schemas"]["Bytes32"] | null;
+        };
+        RecallStatus: {
+            batchId: components["schemas"]["Bytes32"];
+            batchNumber: components["schemas"]["BatchNumber"];
+            directlyRecalled: boolean;
+            anyComponentRecalled: boolean;
+            recallReasonHash?: components["schemas"]["Bytes32"] | null;
+            recallReasonCid?: components["schemas"]["Cid"] | null;
+            recallBlockNumber?: components["schemas"]["UnixSeconds"] | null;
+            recallBlockTimestamp?: components["schemas"]["UnixSeconds"] | null;
+            recallTxHash?: components["schemas"]["Bytes32"] | null;
+            recalledComponents: components["schemas"]["RecalledComponent"][];
+            projection: components["schemas"]["ProjectionFreshness"];
+        };
+        ImpactedBatch: {
+            depth: number;
+            batchId: components["schemas"]["Bytes32"];
+            batchNumber: components["schemas"]["BatchNumber"];
+            productType: components["schemas"]["ProductType"];
+            completed: boolean;
+            recalled: boolean;
+            lastStageId?: components["schemas"]["StageId"] | null;
+            lastStageCode?: components["schemas"]["StageCode"] | null;
+            lastOutcome?: components["schemas"]["HistoryOutcome"] | null;
+            lastCid?: components["schemas"]["Cid"] | null;
+            lastBlockTimestamp?: components["schemas"]["UnixSeconds"] | null;
+        };
+        RecallImpact: {
+            sourceBatchId: components["schemas"]["Bytes32"];
+            sourceBatchNumber: components["schemas"]["BatchNumber"];
+            sourceProductType: components["schemas"]["ProductType"];
+            sourceRecalled: boolean;
+            impactedBatches: components["schemas"]["ImpactedBatch"][];
             projection: components["schemas"]["ProjectionFreshness"];
         };
         /** @description Aktualność projekcji - nie wolno oznaczać niezweryfikowanego stanu jako potwierdzonego. */
@@ -428,11 +685,16 @@ export interface components {
             /** @description true, gdy indexer nie nadąża lub RPC jest niedostępne */
             stale?: boolean;
         };
+        /**
+         * @description `IN_TRANSIT` dla potwierdzonego checkpointu transportu, który nie zamyka etapu 4
+         *     (nie mylić z `CommandStatus.outcome`, które pozostaje ACCEPTED/REJECTED).
+         * @enum {string}
+         */
+        HistoryOutcome: "COMPLETED" | "REJECTED" | "IN_TRANSIT";
         HistoryEntry: {
             stageId: components["schemas"]["StageId"];
             stageCode: components["schemas"]["StageCode"];
-            /** @enum {string} */
-            outcome: "COMPLETED" | "REJECTED";
+            outcome: components["schemas"]["HistoryOutcome"];
             reportHash: components["schemas"]["Bytes32"];
             cid: components["schemas"]["Cid"];
             station: components["schemas"]["Address"];
@@ -522,10 +784,30 @@ export interface components {
             allowedStageIds?: components["schemas"]["StageId"][];
         };
         count: number;
+        /** @description Profil e-bike etapu 4 (DELIVERY) oraz checkpointów IN_TRANSIT (DEC-18). qaPassed jest niezależnym podpisanym wynikiem stacji; profil nie definiuje reguły qaPassed i nie wiąże jej z delivered/sealIntact. */
+        profileDeliveryV1: {
+            /** @enum {string} */
+            checkpointType: "FACTORY_DISPATCH" | "INTER_FACTORY_TRANSFER" | "PORT_ARRIVAL" | "CUSTOMS_CLEARED" | "WAREHOUSE_ARRIVAL" | "SHOP_DELIVERY";
+            location: string;
+            countryCode: string;
+            carrier: string;
+            shipmentRef: string;
+            sealIntact: boolean;
+            delivered: boolean;
+            /** @description Opcjonalna szerokość geograficzna (nie integer-only) */
+            lat?: number;
+            /** @description Opcjonalna długość geograficzna (nie integer-only) */
+            lng?: number;
+        };
         /** @description Profil e-bike etapu 0 (PREPARATION): lista sprawdzeń przygotowania (komplet części, narzędzia). Reguła aplikacji: qaPassed=true tylko gdy checklistItemsPassed == checklistItemsTotal. */
         profilePreparationV1: {
             checklistItemsTotal: number;
             checklistItemsPassed: number;
+        };
+        /** @description Checkpoint IN_TRANSIT na etapach 0..3 (DEC-18): profileDeliveryV1 z delivered=false. */
+        profileDeliveryV1Transit: components["schemas"]["profileDeliveryV1"] & {
+            /** @constant */
+            delivered?: false;
         };
         /** @description Profil e-bike etapu 1 (ASSEMBLY): operacje montażowe (silnik, bateria, koła, hamulce, dokręcenia) i czas cyklu. Reguła aplikacji: qaPassed=true tylko gdy operationsCompleted == operationsTotal. */
         profileAssemblyV1: {
@@ -555,6 +837,7 @@ export interface components {
             schemaVersion: 1;
             /** @description keccak256(utf8(batchNumber)) */
             batchId: components["schemas"]["bytes32"];
+            /** @description 0..3 to produkcja; 4 to DELIVERY (DEC-18) z profilem profileDeliveryV1 */
             stageId: number;
             /** @description Adres EVM małymi literami z prefiksem 0x (forma kanoniczna dla JCS) */
             stationAddress: string;
@@ -589,8 +872,28 @@ export interface components {
                     unitsPacked: number;
                     labelsApplied: components["schemas"]["count"];
                 };
+                /** @description Checkpoint IN_TRANSIT na etapach 0..3 (DEC-18): profileDeliveryV1 z delivered=false. */
+                profileDeliveryV1Transit: components["schemas"]["profileDeliveryV1"] & {
+                    /** @constant */
+                    delivered?: false;
+                };
+                /** @description Profil e-bike etapu 4 (DELIVERY) oraz checkpointów IN_TRANSIT (DEC-18). qaPassed jest niezależnym podpisanym wynikiem stacji; profil nie definiuje reguły qaPassed i nie wiąże jej z delivered/sealIntact. */
+                profileDeliveryV1: {
+                    /** @enum {string} */
+                    checkpointType: "FACTORY_DISPATCH" | "INTER_FACTORY_TRANSFER" | "PORT_ARRIVAL" | "CUSTOMS_CLEARED" | "WAREHOUSE_ARRIVAL" | "SHOP_DELIVERY";
+                    location: string;
+                    countryCode: string;
+                    carrier: string;
+                    shipmentRef: string;
+                    sealIntact: boolean;
+                    delivered: boolean;
+                    /** @description Opcjonalna szerokość geograficzna (nie integer-only) */
+                    lat?: number;
+                    /** @description Opcjonalna długość geograficzna (nie integer-only) */
+                    lng?: number;
+                };
             };
-        } & (unknown & unknown & unknown & unknown);
+        } & (unknown & unknown & unknown & unknown & unknown);
     };
     responses: {
         /** @description Niepoprawny format, schemat lub niespójne pola */
@@ -653,6 +956,9 @@ export interface components {
         /** @description `keccak256(utf8(batchNumber))` */
         BatchId: components["schemas"]["Bytes32"];
         IdempotencyKey: string;
+        PageLimit: number;
+        /** @description Nieprzezroczysty kursor z poprzedniej odpowiedzi */
+        Cursor: string;
     };
     requestBodies: never;
     headers: {
@@ -883,6 +1189,212 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HistoryPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getBatchComponents: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["PageLimit"];
+                /** @description Nieprzezroczysty kursor z poprzedniej odpowiedzi */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Opcjonalny filtr typu produktu komponentu */
+                productType?: components["schemas"]["ProductType"];
+            };
+            header?: never;
+            path: {
+                /** @description `keccak256(utf8(batchNumber))` */
+                batchId: components["parameters"]["BatchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Strona komponentów */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComponentPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    linkBatchComponents: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description `keccak256(utf8(batchNumber))` */
+                batchId: components["parameters"]["BatchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComponentLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description Polecenie LINK_COMPONENTS przyjęte */
+            202: {
+                headers: {
+                    Location: components["headers"]["CommandLocation"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandAccepted"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Konflikt idempotencji (`IDEMPOTENCY_CONFLICT`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getBatchUsedIn: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["PageLimit"];
+                /** @description Nieprzezroczysty kursor z poprzedniej odpowiedzi */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Opcjonalny filtr typu produktu partii nadrzędnej */
+                productType?: components["schemas"]["ProductType"];
+            };
+            header?: never;
+            path: {
+                /** @description `keccak256(utf8(batchNumber))` */
+                batchId: components["parameters"]["BatchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Strona partii nadrzędnych */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComponentPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    recallBatch: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description `keccak256(utf8(batchNumber))` */
+                batchId: components["parameters"]["BatchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecallRequest"];
+            };
+        };
+        responses: {
+            /** @description Polecenie RECALL_BATCH przyjęte */
+            202: {
+                headers: {
+                    Location: components["headers"]["CommandLocation"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandAccepted"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Konflikt idempotencji (`IDEMPOTENCY_CONFLICT`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getBatchRecallStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `keccak256(utf8(batchNumber))` */
+                batchId: components["parameters"]["BatchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Status wycofania */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecallStatus"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getBatchImpact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `keccak256(utf8(batchNumber))` */
+                batchId: components["parameters"]["BatchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Wpływ wycofania */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecallImpact"];
                 };
             };
             400: components["responses"]["BadRequest"];

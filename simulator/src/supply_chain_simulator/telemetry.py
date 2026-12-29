@@ -16,8 +16,15 @@ import random
 from collections.abc import Mapping
 from typing import Final
 
-from supply_chain_simulator.models import Report
-from supply_chain_simulator.profiles import StageProfile, load_profiles, validate_measurements
+from supply_chain_simulator.models import DeliveryReport, Report
+from supply_chain_simulator.profiles import (
+    DeliveryProfile,
+    StageProfile,
+    load_delivery_profile,
+    load_profiles,
+    validate_delivery_measurements,
+    validate_measurements,
+)
 
 #: Wartość nominalna i dopuszczalne odchylenie (±) pól niezależnych od reguły.
 MEASUREMENT_RECIPES: Final[dict[int, dict[str, tuple[int, int]]]] = {
@@ -121,3 +128,99 @@ def _fill_rule_dependent(stage_id: int, values: dict[str, int], force_qa_fail: b
     elif stage_id == 3:
         packed = values["unitsPacked"]
         values["labelsApplied"] = packed if not force_qa_fail else max(0, packed - 1)
+
+
+# --- Dostawa i checkpointy transportu (DEC-18) --------------------------------
+#: Etap dostawy; profil `profileDeliveryV1` (nie jest profilem całkowitym, więc nie
+#: wchodzi do `MEASUREMENT_RECIPES` ani `SUPPORTED_STAGES`).
+DELIVERY_STAGE = 4
+#: Typy checkpointów z profilu `profileDeliveryV1` (kolejność z `docs/ebike-dpp-scenario.md`).
+CHECKPOINT_TYPES = (
+    "FACTORY_DISPATCH",
+    "INTER_FACTORY_TRANSFER",
+    "PORT_ARRIVAL",
+    "CUSTOMS_CLEARED",
+    "WAREHOUSE_ARRIVAL",
+    "SHOP_DELIVERY",
+)
+
+
+def generate_delivery_measurements(
+    *,
+    checkpoint_type: str,
+    location: str,
+    country_code: str,
+    carrier: str,
+    shipment_ref: str,
+    delivered: bool,
+    seal_intact: bool = True,
+    lat: float | None = None,
+    lng: float | None = None,
+    profile: DeliveryProfile | None = None,
+) -> dict[str, object]:
+    """Buduje pomiary checkpointu dostawy i sprawdza je względem profilu.
+
+    Używane dla etapu 4 (`delivered=True` na końcu trasy) i dla checkpointów
+    `IN_TRANSIT` na etapach `0..3` (`delivered=False`). `qaPassed` jest osobnym,
+    niezależnym wynikiem stacji - profil dostawy go nie definiuje.
+    """
+    delivery_profile = profile if profile is not None else load_delivery_profile()
+    if checkpoint_type not in delivery_profile.checkpoint_types:
+        raise ValueError(
+            f"nieznany checkpointType {checkpoint_type!r}; dozwolone: "
+            f"{delivery_profile.checkpoint_types}"
+        )
+    measurements: dict[str, object] = {
+        "checkpointType": checkpoint_type,
+        "location": location,
+        "countryCode": country_code,
+        "carrier": carrier,
+        "shipmentRef": shipment_ref,
+        "sealIntact": seal_intact,
+        "delivered": delivered,
+    }
+    if lat is not None:
+        measurements["lat"] = lat
+    if lng is not None:
+        measurements["lng"] = lng
+    validate_delivery_measurements(delivery_profile, measurements)
+    return measurements
+
+
+def generate_delivery_report(
+    *,
+    batch_id: str,
+    station_address: str,
+    timestamp: int,
+    checkpoint_type: str,
+    location: str,
+    country_code: str,
+    carrier: str,
+    shipment_ref: str,
+    delivered: bool,
+    seal_intact: bool = True,
+    lat: float | None = None,
+    lng: float | None = None,
+    qa_passed: bool = True,
+) -> DeliveryReport:
+    """Buduje raport dostawy (etap 4) z pomiarów checkpointu."""
+    measurements = generate_delivery_measurements(
+        checkpoint_type=checkpoint_type,
+        location=location,
+        country_code=country_code,
+        carrier=carrier,
+        shipment_ref=shipment_ref,
+        delivered=delivered,
+        seal_intact=seal_intact,
+        lat=lat,
+        lng=lng,
+    )
+    return DeliveryReport(
+        schemaVersion=1,
+        batchId=batch_id,
+        stageId=DELIVERY_STAGE,
+        stationAddress=station_address,
+        timestamp=timestamp,
+        measurements=measurements,
+        qaPassed=qa_passed,
+    )

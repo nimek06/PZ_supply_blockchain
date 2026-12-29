@@ -21,6 +21,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import pl.pz.supplyblockchain.application.ports.BatchGenealogyRepository;
 import pl.pz.supplyblockchain.application.ports.BatchState;
 import pl.pz.supplyblockchain.application.ports.ChainReceipt;
 import pl.pz.supplyblockchain.application.ports.ChainUnavailableException;
@@ -28,7 +29,10 @@ import pl.pz.supplyblockchain.application.ports.CommandLeaseRepository;
 import pl.pz.supplyblockchain.application.ports.CommandLifecycleRepository;
 import pl.pz.supplyblockchain.application.ports.CommandPayloadRepository;
 import pl.pz.supplyblockchain.application.ports.CommandRepository;
+import pl.pz.supplyblockchain.application.ports.ComponentLink;
+import pl.pz.supplyblockchain.application.ports.CanonicalReport;
 import pl.pz.supplyblockchain.application.ports.ConfirmedBlockTimeSource;
+import pl.pz.supplyblockchain.application.ports.DocumentCanonicalizer;
 import pl.pz.supplyblockchain.application.ports.LeaseLostException;
 import pl.pz.supplyblockchain.application.ports.RelayerChainGateway;
 import pl.pz.supplyblockchain.application.ports.ReportStorage;
@@ -44,6 +48,8 @@ import pl.pz.supplyblockchain.application.ports.SubmittedAttempt;
 import pl.pz.supplyblockchain.application.ports.SubmittedRecoveryRepository;
 import pl.pz.supplyblockchain.application.ports.TransactionAttemptRepository;
 import pl.pz.supplyblockchain.application.ports.WorkerCommandPayload;
+import pl.pz.supplyblockchain.domain.CommandOutcome;
+import pl.pz.supplyblockchain.config.ChainProperties;
 import pl.pz.supplyblockchain.config.RelayerWorkerProperties;
 import pl.pz.supplyblockchain.domain.CommandStatus;
 import pl.pz.supplyblockchain.domain.CommandType;
@@ -84,6 +90,9 @@ class RelayerWorkerTest {
     private final ConfirmedBlockTimeSource confirmedTime = mock(ConfirmedBlockTimeSource.class);
     private final RelayerTransactionSender sender = mock(RelayerTransactionSender.class);
     private final RetryCounterRepository retryCounter = mock(RetryCounterRepository.class);
+    private final DocumentCanonicalizer documentCanonicalizer = mock(DocumentCanonicalizer.class);
+    private final ChainProperties chainProperties = mock(ChainProperties.class);
+    private final BatchGenealogyRepository genealogyRepository = mock(BatchGenealogyRepository.class);
     private final FakeLifecycle lifecycle = new FakeLifecycle();
     private final RelayerWorkerProperties properties =
             new RelayerWorkerProperties(true, 2000, 30, 5, 5, 120, OWNER);
@@ -95,8 +104,8 @@ class RelayerWorkerTest {
         worker = new RelayerWorker(
                 leases, lifecycle, payloads, commands, recovery, attempts, storage, certificates,
                 verifier, approvals, approvalVerifier, roleRegistry, gateway, confirmedTime,
-                sender, retryCounter, properties,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                sender, retryCounter, documentCanonicalizer, chainProperties, genealogyRepository,
+                properties, Clock.fixed(NOW, ZoneOffset.UTC));
         when(commands.findById(any())).thenAnswer(
                 invocation -> Optional.ofNullable(lifecycle.current(invocation.getArgument(0))));
         when(recovery.claimNext(anyString(), any(), any())).thenReturn(Optional.empty());
@@ -617,6 +626,345 @@ class RelayerWorkerTest {
                 eq("0xsig"), eq(null), eq(OWNER), eq(NOW));
     }
 
+    @Test
+    void createBatchWithDppPinsExactBytesAndSendsMetadataCall() {
+        byte[] dpp = "{\"dppSchemaVersion\":1}".getBytes(StandardCharsets.UTF_8);
+        String hash = org.web3j.utils.Numeric.toHexString(org.web3j.crypto.Hash.sha3(dpp));
+        StageCommand command = createCommand(
+                CommandStatus.ACCEPTED, null, "B-2026-0006", hash);
+        lifecycle.put(command);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(command));
+        when(payloads.findById(command.id())).thenReturn(Optional.of(new WorkerCommandPayload(
+                command, dpp, null,
+                "{\"productType\":\"BATTERY\",\"componentBatchIds\":[\"0x"
+                        + "ab".repeat(32) + "\"]}")));
+        when(gateway.getBatch(anyString())).thenReturn(new BatchState(false, 0, false));
+        when(storage.store(dpp)).thenReturn(new StoredReport("bafydpp", "kubo"));
+
+        worker.runOnce();
+
+        verify(storage).store(org.mockito.ArgumentMatchers.same(dpp));
+        verify(sender).sendCreateBatch(
+                org.mockito.ArgumentMatchers.argThat(value ->
+                        value.status() == CommandStatus.READY_TO_SUBMIT
+                                && "bafydpp".equals(value.cid())),
+                org.mockito.ArgumentMatchers.argThat(call ->
+                        "BATTERY".equals(call.productType())
+                                && call.componentBatchIds().equals(java.util.List.of("0x" + "ab".repeat(32)))
+                                && hash.equalsIgnoreCase(call.dppMetadataHash())
+                                && "bafydpp".equals(call.dppIpfsCid())),
+                eq(OWNER), eq(NOW));
+        assertThat(lifecycle.current(command.id()).status()).isEqualTo(CommandStatus.READY_TO_SUBMIT);
+        assertThat(lifecycle.current(command.id()).cid()).isEqualTo("bafydpp");
+    }
+
+    @Test
+    void createBatchWithStoredCidDoesNotPinAgainAfterRestart() {
+        byte[] dpp = "{\"dppSchemaVersion\":1}".getBytes(StandardCharsets.UTF_8);
+        String hash = org.web3j.utils.Numeric.toHexString(org.web3j.crypto.Hash.sha3(dpp));
+        StageCommand command = createCommand(
+                CommandStatus.PINNING, "bafydpp", "B-2026-0006", hash);
+        lifecycle.put(command);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(command));
+        when(payloads.findById(command.id())).thenReturn(Optional.of(new WorkerCommandPayload(
+                command, dpp, null, "{\"productType\":\"EBIKE\",\"componentBatchIds\":[]}")));
+        when(gateway.getBatch(anyString())).thenReturn(new BatchState(false, 0, false));
+
+        worker.runOnce();
+
+        verify(storage, never()).store(any());
+        verify(sender).sendCreateBatch(any(), any(), eq(OWNER), eq(NOW));
+        assertThat(lifecycle.current(command.id()).cid()).isEqualTo("bafydpp");
+    }
+
+    @Test
+    void createBatchWithMismatchedDppHashFailsBeforePinningOrSending() {
+        byte[] dpp = "{\"dppSchemaVersion\":1}".getBytes(StandardCharsets.UTF_8);
+        StageCommand command = createCommand(
+                CommandStatus.ACCEPTED, null, "B-2026-0006", "0x" + "ff".repeat(32));
+        lifecycle.put(command);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(command));
+        when(payloads.findById(command.id())).thenReturn(Optional.of(new WorkerCommandPayload(
+                command, dpp, null, "{\"productType\":\"EBIKE\",\"componentBatchIds\":[]}")));
+
+        worker.runOnce();
+
+        assertThat(lifecycle.current(command.id()).status()).isEqualTo(CommandStatus.FAILED);
+        assertThat(lifecycle.current(command.id()).failureCode()).isEqualTo("DPP_HASH_MISMATCH");
+        verify(storage, never()).store(any());
+        verify(sender, never()).sendCreateBatch(any(), any(), any(), any());
+    }
+
+    @Test
+    void linkComponentsPreflightsChainAndSendsLink() {
+        String component = "0x" + "cd".repeat(32);
+        StageCommand command = linkCommand(CommandStatus.ACCEPTED, "0x" + "aa".repeat(32));
+        lifecycle.put(command);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(command));
+        when(payloads.findById(command.id())).thenReturn(Optional.of(new WorkerCommandPayload(
+                command, null, null,
+                "{\"componentBatchIds\":[\"" + component + "\"]}")));
+        when(gateway.getBatch(command.batchId())).thenReturn(new BatchState(true, 2, false));
+        when(gateway.getBatch(component)).thenReturn(new BatchState(true, 5, true));
+        when(gateway.isComponentLinked(command.batchId(), component)).thenReturn(false);
+
+        worker.runOnce();
+
+        verify(sender).sendLinkComponents(
+                org.mockito.ArgumentMatchers.argThat(value ->
+                        value.status() == CommandStatus.READY_TO_SUBMIT),
+                eq(java.util.List.of(component)), eq(OWNER), eq(NOW));
+    }
+
+    @Test
+    void linkComponentsRejectsCompletedParentSelfLinkAndExistingLink() {
+        StageCommand command = linkCommand(CommandStatus.ACCEPTED, "0x" + "aa".repeat(32));
+        lifecycle.put(command);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(command));
+        when(payloads.findById(command.id())).thenReturn(Optional.of(new WorkerCommandPayload(
+                command, null, null,
+                "{\"componentBatchIds\":[\"" + command.batchId() + "\"]}")));
+        worker.runOnce();
+        assertThat(lifecycle.current(command.id()).failureCode()).isEqualTo("COMPONENT_SELF_LINK");
+        verify(sender, never()).sendLinkComponents(any(), any(), any(), any());
+
+        String component = "0x" + "cd".repeat(32);
+        StageCommand completed = linkCommand(CommandStatus.ACCEPTED, "0x" + "ae".repeat(32));
+        lifecycle.put(completed);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(completed));
+        when(payloads.findById(completed.id())).thenReturn(Optional.of(new WorkerCommandPayload(
+                completed, null, null,
+                "{\"componentBatchIds\":[\"" + component + "\"]}")));
+        when(gateway.getBatch(completed.batchId())).thenReturn(new BatchState(true, 5, true));
+        worker.runOnce();
+        assertThat(lifecycle.current(completed.id()).failureCode()).isEqualTo("BATCH_ALREADY_COMPLETED");
+
+        StageCommand linked = linkCommand(CommandStatus.ACCEPTED, "0x" + "af".repeat(32));
+        lifecycle.put(linked);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(linked));
+        when(payloads.findById(linked.id())).thenReturn(Optional.of(new WorkerCommandPayload(
+                linked, null, null,
+                "{\"componentBatchIds\":[\"" + component + "\"]}")));
+        when(gateway.getBatch(linked.batchId())).thenReturn(new BatchState(true, 2, false));
+        when(gateway.getBatch(component)).thenReturn(new BatchState(true, 5, true));
+        when(gateway.isComponentLinked(linked.batchId(), component)).thenReturn(true);
+        worker.runOnce();
+        assertThat(lifecycle.current(linked.id()).failureCode()).isEqualTo("COMPONENT_ALREADY_LINKED");
+    }
+
+    @Test
+    void linkComponentsRejectsCycleDetectedBeforeSigning() {
+        String parent = "0x" + "aa".repeat(32);
+        String component = "0x" + "cd".repeat(32);
+        StageCommand command = linkCommand(CommandStatus.ACCEPTED, parent);
+        lifecycle.put(command);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(command));
+        when(payloads.findById(command.id())).thenReturn(Optional.of(new WorkerCommandPayload(
+                command, null, null,
+                "{\"componentBatchIds\":[\"" + component + "\"]}")));
+        when(gateway.getBatch(parent)).thenReturn(new BatchState(true, 2, false));
+        when(gateway.getBatch(component)).thenReturn(new BatchState(true, 2, false));
+        when(gateway.isComponentLinked(parent, component)).thenReturn(false);
+        when(chainProperties.deploymentId()).thenReturn(new pl.pz.supplyblockchain.domain.DeploymentId(
+                31337, "0x5fbdb2315678afecb367f032d93f642f64180aa3"));
+        when(genealogyRepository.findAllComponentLinks(any()))
+                .thenReturn(java.util.List.of(new ComponentLink(component, parent)));
+
+        worker.runOnce();
+
+        assertThat(lifecycle.current(command.id()).status()).isEqualTo(CommandStatus.FAILED);
+        assertThat(lifecycle.current(command.id()).failureCode()).isEqualTo("COMPONENT_CYCLE");
+        verify(sender, never()).sendLinkComponents(any(), any(), any(), any());
+    }
+
+    @Test
+    void recallBatchFetchesVerifiesPinsAndSendsRecall() {
+        byte[] canonical = "{\"batchId\":\"x\",\"reason\":\"defect\"}".getBytes(StandardCharsets.UTF_8);
+        String hash = org.web3j.utils.Numeric.toHexString(org.web3j.crypto.Hash.sha3(canonical));
+        StageCommand command = recallCommand(CommandStatus.ACCEPTED, hash, "bafyreason");
+        lifecycle.put(command);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(command));
+        when(payloads.findById(command.id())).thenReturn(Optional.of(new WorkerCommandPayload(
+                command, null, null, "{}")));
+        when(storage.fetch("bafyreason")).thenReturn(canonical);
+        when(documentCanonicalizer.canonicalizeStrict(canonical))
+                .thenReturn(new CanonicalReport(canonical, hash));
+        when(storage.store(canonical)).thenReturn(new StoredReport("bafyreason", "kubo"));
+        when(gateway.getBatch(command.batchId())).thenReturn(new BatchState(true, 2, false));
+        when(gateway.isBatchRecalled(command.batchId())).thenReturn(false);
+
+        worker.runOnce();
+
+        verify(storage).fetch("bafyreason");
+        verify(documentCanonicalizer).canonicalizeStrict(org.mockito.ArgumentMatchers.same(canonical));
+        verify(storage).store(org.mockito.ArgumentMatchers.same(canonical));
+        verify(payloads).saveCanonicalJcs(
+                eq(command.id()), org.mockito.ArgumentMatchers.any(byte[].class));
+        verify(sender).sendRecallBatch(
+                org.mockito.ArgumentMatchers.argThat(value ->
+                        value.status() == CommandStatus.READY_TO_SUBMIT
+                                && "bafyreason".equals(value.cid())
+                                && hash.equalsIgnoreCase(value.reportHash())),
+                eq(OWNER), eq(NOW));
+    }
+
+    @Test
+    void recallBatchRestartUsesStoredBytesWithoutFetchOrPinAgain() {
+        byte[] canonical = "{\"batchId\":\"x\"}".getBytes(StandardCharsets.UTF_8);
+        String hash = org.web3j.utils.Numeric.toHexString(org.web3j.crypto.Hash.sha3(canonical));
+        StageCommand command = recallCommand(CommandStatus.PINNING, hash, "bafyreason");
+        lifecycle.put(command);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(command));
+        when(payloads.findById(command.id())).thenReturn(Optional.of(new WorkerCommandPayload(
+                command, canonical, null, "{}")));
+        when(gateway.getBatch(command.batchId())).thenReturn(new BatchState(true, 5, true));
+        when(gateway.isBatchRecalled(command.batchId())).thenReturn(false);
+
+        worker.runOnce();
+
+        verify(storage, never()).fetch(anyString());
+        verify(storage, never()).store(any());
+        verify(sender).sendRecallBatch(any(), eq(OWNER), eq(NOW));
+    }
+
+    @Test
+    void recallBatchRejectsHashMismatchDocumentAndRetriesUnavailableStorage() {
+        byte[] canonical = "{\"batchId\":\"x\"}".getBytes(StandardCharsets.UTF_8);
+        StageCommand command = recallCommand(CommandStatus.ACCEPTED, "0x" + "11".repeat(32), "bafyreason");
+        lifecycle.put(command);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(command));
+        when(payloads.findById(command.id())).thenReturn(Optional.of(new WorkerCommandPayload(
+                command, null, null, "{}")));
+        when(storage.fetch("bafyreason")).thenReturn(canonical);
+        when(documentCanonicalizer.canonicalizeStrict(canonical))
+                .thenReturn(new CanonicalReport(canonical, "0x" + "22".repeat(32)));
+
+        worker.runOnce();
+
+        assertThat(lifecycle.current(command.id()).status()).isEqualTo(CommandStatus.FAILED);
+        assertThat(lifecycle.current(command.id()).failureCode()).isEqualTo("REASON_HASH_MISMATCH");
+        verify(storage, never()).store(any());
+        verify(sender, never()).sendRecallBatch(any(), any(), any());
+
+        byte[] other = "{\"batchId\":\"y\"}".getBytes(StandardCharsets.UTF_8);
+        String otherHash = org.web3j.utils.Numeric.toHexString(org.web3j.crypto.Hash.sha3(other));
+        StageCommand retry = recallCommand(CommandStatus.ACCEPTED, otherHash, "bafyretry");
+        lifecycle.put(retry);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(retry));
+        when(payloads.findById(retry.id())).thenReturn(Optional.of(new WorkerCommandPayload(
+                retry, null, null, "{}")));
+        when(storage.fetch("bafyretry")).thenThrow(new ReportStorageException(
+                ReportStorageException.Reason.UNAVAILABLE, "kubo down", null));
+
+        worker.runOnce();
+
+        assertThat(lifecycle.current(retry.id()).status()).isEqualTo(CommandStatus.PINNING);
+        assertThat(lifecycle.current(retry.id()).retryAt()).isEqualTo(NOW.plusSeconds(5));
+        verify(sender, never()).sendRecallBatch(any(), any(), any());
+    }
+
+    @Test
+    void recallBatchRejectsInvalidDocumentAndOnChainAlreadyRecalled() {
+        byte[] bytes = "{\"batchId\":\"x\"}".getBytes(StandardCharsets.UTF_8);
+        String hash = org.web3j.utils.Numeric.toHexString(org.web3j.crypto.Hash.sha3(bytes));
+        StageCommand invalid = recallCommand(CommandStatus.ACCEPTED, hash, "bafyinvalid");
+        lifecycle.put(invalid);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(invalid));
+        when(payloads.findById(invalid.id())).thenReturn(Optional.of(new WorkerCommandPayload(
+                invalid, null, null, "{}")));
+        when(storage.fetch("bafyinvalid")).thenReturn(bytes);
+        when(documentCanonicalizer.canonicalizeStrict(bytes))
+                .thenThrow(new DomainException(ErrorCode.SCHEMA_VIOLATION, "not canonical"));
+
+        worker.runOnce();
+
+        assertThat(lifecycle.current(invalid.id()).failureCode()).isEqualTo("REASON_DOCUMENT_INVALID");
+
+        StageCommand recalled = recallCommand(CommandStatus.READY_TO_SUBMIT, hash, "bafyreason");
+        lifecycle.put(recalled);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(recalled));
+        when(payloads.findById(recalled.id())).thenReturn(Optional.of(new WorkerCommandPayload(
+                recalled, bytes, null, "{}")));
+        when(gateway.getBatch(recalled.batchId())).thenReturn(new BatchState(true, 2, false));
+        when(gateway.isBatchRecalled(recalled.batchId())).thenReturn(true);
+
+        worker.runOnce();
+
+        assertThat(lifecycle.current(recalled.id()).failureCode()).isEqualTo("BATCH_ALREADY_RECALLED");
+        verify(sender, never()).sendRecallBatch(any(), any(), any());
+    }
+
+    @Test
+    void transitCheckpointRoutesToTransitEncoderWithoutQaApproval() {
+        byte[] jcs = "{\"measurements\":{\"delivered\":false}}".getBytes(StandardCharsets.UTF_8);
+        StageCommand command = command(CommandType.STAGE, CommandStatus.ACCEPTED, 2, null, true);
+        lifecycle.put(command);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(command));
+        when(payloads.findById(command.id())).thenReturn(Optional.of(new WorkerCommandPayload(
+                command, jcs, "0xsig",
+                "{\"measurements\":{\"delivered\":false}}")));
+        when(gateway.getBatch(anyString())).thenReturn(new BatchState(true, 2, false));
+
+        worker.runOnce();
+
+        verify(sender, never()).send(any(), any(), any(), any(), any());
+        verify(sender).sendTransitCheckpoint(
+                org.mockito.ArgumentMatchers.argThat(value ->
+                        value.status() == CommandStatus.READY_TO_SUBMIT
+                                && "bafy-test".equals(value.cid())),
+                eq("0xsig"), eq(OWNER), eq(NOW));
+        verify(approvals, never()).findActiveByCommandId(any());
+    }
+
+    @Test
+    void transitCheckpointWithQaFailedOrCompletedBatchFailsBeforeSend() {
+        byte[] jcs = "{\"measurements\":{\"delivered\":false}}".getBytes(StandardCharsets.UTF_8);
+        StageCommand failedQa = command(CommandType.STAGE, CommandStatus.ACCEPTED, 1, null, false);
+        lifecycle.put(failedQa);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(failedQa));
+        when(payloads.findById(failedQa.id())).thenReturn(Optional.of(new WorkerCommandPayload(
+                failedQa, jcs, "0xsig", "{\"measurements\":{\"delivered\":false}}")));
+        worker.runOnce();
+        assertThat(lifecycle.current(failedQa.id()).failureCode())
+                .isEqualTo("TRANSIT_REQUIRES_QA_PASSED");
+
+        StageCommand completed = command(CommandType.STAGE, CommandStatus.ACCEPTED, 4, null, true);
+        lifecycle.put(completed);
+        when(leases.acquireNext(anyString(), any(), any())).thenReturn(Optional.of(completed));
+        when(payloads.findById(completed.id())).thenReturn(Optional.of(new WorkerCommandPayload(
+                completed, jcs, "0xsig", "{\"measurements\":{\"delivered\":false}}")));
+        when(gateway.getBatch(anyString())).thenReturn(new BatchState(true, 5, true));
+        worker.runOnce();
+        assertThat(lifecycle.current(completed.id()).failureCode())
+                .isEqualTo("BATCH_ALREADY_COMPLETED");
+        verify(sender, never()).sendTransitCheckpoint(any(), any(), any(), any());
+    }
+
+    private StageCommand createCommand(
+            CommandStatus status, String cid, String batchNumber, String reportHash) {
+        return new StageCommand(
+                UUID.randomUUID(), CommandType.CREATE_BATCH, STATION, "0x" + "a".repeat(64),
+                batchNumber, null, null, null, reportHash, null, null, null,
+                status, null, cid, null, null, null,
+                NOW.minusSeconds(10), NOW.minusSeconds(10));
+    }
+
+    private StageCommand linkCommand(CommandStatus status, String batchId) {
+        return new StageCommand(
+                UUID.randomUUID(), CommandType.LINK_COMPONENTS, STATION, batchId,
+                "B-2026-0006", null, null, null, null, null, null, null,
+                status, null, null, null, null, null,
+                NOW.minusSeconds(10), NOW.minusSeconds(10));
+    }
+
+    private StageCommand recallCommand(CommandStatus status, String hash, String cid) {
+        return new StageCommand(
+                UUID.randomUUID(), CommandType.RECALL_BATCH, STATION, "0x" + "aa".repeat(32),
+                "B-2026-0005", null, null, null, hash, null, null, null,
+                status, null, cid, null, null, null,
+                NOW.minusSeconds(10), NOW.minusSeconds(10));
+    }
+
     private QaApproval approval(StageCommand command) {
         return approval(command, 1800000600L);
     }
@@ -628,7 +976,7 @@ class RelayerWorkerTest {
     }
 
     private WorkerCommandPayload payload(StageCommand command) {
-        return new WorkerCommandPayload(command, JCS, "0xsig");
+        return new WorkerCommandPayload(command, JCS, "0xsig", "{\"measurements\":{}}");
     }
 
     private StageCommand command(

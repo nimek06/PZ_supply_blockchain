@@ -9,7 +9,7 @@
   "properties": {
     "schemaVersion": { "const": 1 },
     "batchId": { "$ref": "#/$defs/bytes32", "description": "keccak256(utf8(batchNumber))" },
-    "stageId": { "type": "integer", "minimum": 0, "maximum": 3 },
+    "stageId": { "type": "integer", "minimum": 0, "maximum": 4, "description": "0..3 to produkcja; 4 to DELIVERY (DEC-18) z profilem profileDeliveryV1" },
     "stationAddress": {
       "type": "string",
       "pattern": "^0x[0-9a-f]{40}$",
@@ -26,13 +26,23 @@
   },
   "allOf": [
     { "if": { "properties": { "stageId": { "const": 0 } }, "required": ["stageId"] },
-      "then": { "properties": { "measurements": { "$ref": "#/$defs/profilePreparationV1" } } } },
+      "then": { "properties": { "measurements": { "anyOf": [
+        { "$ref": "#/$defs/profilePreparationV1" },
+        { "$ref": "#/$defs/profileDeliveryV1Transit" } ] } } } },
     { "if": { "properties": { "stageId": { "const": 1 } }, "required": ["stageId"] },
-      "then": { "properties": { "measurements": { "$ref": "#/$defs/profileAssemblyV1" } } } },
+      "then": { "properties": { "measurements": { "anyOf": [
+        { "$ref": "#/$defs/profileAssemblyV1" },
+        { "$ref": "#/$defs/profileDeliveryV1Transit" } ] } } } },
     { "if": { "properties": { "stageId": { "const": 2 } }, "required": ["stageId"] },
-      "then": { "properties": { "measurements": { "$ref": "#/$defs/profileQualityControlV1" } } } },
+      "then": { "properties": { "measurements": { "anyOf": [
+        { "$ref": "#/$defs/profileQualityControlV1" },
+        { "$ref": "#/$defs/profileDeliveryV1Transit" } ] } } } },
     { "if": { "properties": { "stageId": { "const": 3 } }, "required": ["stageId"] },
-      "then": { "properties": { "measurements": { "$ref": "#/$defs/profilePackagingV1" } } } }
+      "then": { "properties": { "measurements": { "anyOf": [
+        { "$ref": "#/$defs/profilePackagingV1" },
+        { "$ref": "#/$defs/profileDeliveryV1Transit" } ] } } } },
+    { "if": { "properties": { "stageId": { "const": 4 } }, "required": ["stageId"] },
+      "then": { "properties": { "measurements": { "$ref": "#/$defs/profileDeliveryV1" } } } }
   ],
   "$defs": {
     "bytes32": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" },
@@ -78,6 +88,33 @@
       "properties": {
         "unitsPacked": { "type": "integer", "minimum": 1, "maximum": 10000 },
         "labelsApplied": { "$ref": "#/$defs/count" }
+      }
+    },
+    "profileDeliveryV1Transit": {
+      "description": "Checkpoint IN_TRANSIT na etapach 0..3 (DEC-18): profileDeliveryV1 z delivered=false.",
+      "allOf": [
+        { "$ref": "#/$defs/profileDeliveryV1" },
+        { "type": "object", "properties": { "delivered": { "type": "boolean", "const": false } } }
+      ]
+    },
+    "profileDeliveryV1": {
+      "description": "Profil e-bike etapu 4 (DELIVERY) oraz checkpointów IN_TRANSIT (DEC-18). qaPassed jest niezależnym podpisanym wynikiem stacji; profil nie definiuje reguły qaPassed i nie wiąże jej z delivered/sealIntact.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["checkpointType", "location", "countryCode", "carrier", "shipmentRef", "sealIntact", "delivered"],
+      "properties": {
+        "checkpointType": {
+          "type": "string",
+          "enum": ["FACTORY_DISPATCH", "INTER_FACTORY_TRANSFER", "PORT_ARRIVAL", "CUSTOMS_CLEARED", "WAREHOUSE_ARRIVAL", "SHOP_DELIVERY"]
+        },
+        "location": { "type": "string" },
+        "countryCode": { "type": "string" },
+        "carrier": { "type": "string" },
+        "shipmentRef": { "type": "string" },
+        "sealIntact": { "type": "boolean" },
+        "delivered": { "type": "boolean" },
+        "lat": { "type": "number", "description": "Opcjonalna szerokość geograficzna (nie integer-only)" },
+        "lng": { "type": "number", "description": "Opcjonalna długość geograficzna (nie integer-only)" }
       }
     }
   }

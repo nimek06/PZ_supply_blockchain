@@ -536,6 +536,56 @@ class ChainEventStoreIT {
                 .isEqualTo(ErrorCode.NOT_FOUND);
     }
 
+    @Test
+    void correlatesLinkRecallAndTransitEventsAndStoresNullOutcomeForTransit() throws Exception {
+        String componentId = "0x" + "31".repeat(32);
+        String reasonHash = "0x" + "32".repeat(32);
+        String reasonCid = "bafy-recall-reason";
+        String transitHash = "0x" + "33".repeat(32);
+        String transitCid = "bafy-transit";
+        String linkTx = "0x" + "f1".repeat(32);
+        String recallTx = "0x" + "f2".repeat(32);
+        String transitTx = "0x" + "f3".repeat(32);
+        UUID linkCommand = insertCommand(
+                "LINK_COMPONENTS", null, null, null, BATCH_ID, null, "SUBMITTED");
+        jdbc.update("UPDATE commands SET report_json = ? WHERE id = ?",
+                "{\"componentBatchIds\":[\"" + componentId + "\"]}", linkCommand);
+        UUID recallCommand = insertCommand(
+                "RECALL_BATCH", null, null, reasonHash, BATCH_ID, null, "SUBMITTED");
+        jdbc.update("UPDATE commands SET cid = ?, report_json = ? WHERE id = ?",
+                reasonCid,
+                "{\"reasonHash\":\"" + reasonHash + "\",\"reasonCid\":\"" + reasonCid + "\"}",
+                recallCommand);
+        UUID transitCommand = insertCommand(
+                "STAGE", 1, STATION, transitHash, BATCH_ID, null, "SUBMITTED");
+        jdbc.update("UPDATE commands SET cid = ? WHERE id = ?", transitCid, transitCommand);
+        insertAttempt(linkCommand, linkTx, 0);
+        insertAttempt(recallCommand, recallTx, 1);
+        insertAttempt(transitCommand, transitTx, 2);
+
+        apply(
+                List.of(
+                        dec18Event("BatchComponentLinked", 1, BLOCK_HASH_1, 1_800_000_100L, 0, 0,
+                                linkTx, BATCH_ID, null, null, null, null, null, null,
+                                null, null, null, componentId, null, null),
+                        dec18Event("BatchRecalled", 1, BLOCK_HASH_1, 1_800_000_100L, 1, 1,
+                                recallTx, BATCH_ID, null, null, null, null, null, null,
+                                null, null, null, null, reasonHash, reasonCid),
+                        dec18Event("TransitCheckpointRecorded", 1, BLOCK_HASH_1, 1_800_000_100L, 2, 2,
+                                transitTx, BATCH_ID, null, 1, STATION, null, transitHash, transitCid,
+                                null, null, null, null, null, null)),
+                1,
+                BLOCK_HASH_1,
+                1_800_000_100L);
+
+        assertThat(commandStatus(linkCommand)).isEqualTo("CONFIRMED");
+        assertThat(commandOutcome(linkCommand)).isEqualTo("ACCEPTED");
+        assertThat(commandStatus(recallCommand)).isEqualTo("CONFIRMED");
+        assertThat(commandOutcome(recallCommand)).isEqualTo("ACCEPTED");
+        assertThat(commandStatus(transitCommand)).isEqualTo("CONFIRMED");
+        assertThat(commandOutcome(transitCommand)).isNull();
+    }
+
     private ChainEvent dec18Event(
             String type,
             long block,

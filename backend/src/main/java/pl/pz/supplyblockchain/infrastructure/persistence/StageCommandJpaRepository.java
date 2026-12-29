@@ -32,6 +32,25 @@ interface StageCommandJpaRepository extends JpaRepository<StageCommandEntity, UU
             String ownerAddress,
             String idempotencyKey);
 
+    Optional<StageCommandEntity> findFirstByChainIdAndContractAddressAndOwnerAddressAndIdempotencyKeyOrderByCreatedAtDesc(
+            long chainId,
+            String contractAddress,
+            String ownerAddress,
+            String idempotencyKey);
+
+    boolean existsByChainIdAndContractAddressAndTypeAndBatchIdAndStatusNot(
+            long chainId,
+            String contractAddress,
+            CommandType type,
+            String batchId,
+            CommandStatus status);
+
+    List<StageCommandEntity> findByChainIdAndContractAddressAndTypeAndStatusNot(
+            long chainId,
+            String contractAddress,
+            CommandType type,
+            CommandStatus status);
+
     List<StageCommandEntity> findByChainIdAndContractAddressAndBatchIdAndTypeAndStatusAndOutcome(
             long chainId,
             String contractAddress,

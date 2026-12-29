@@ -82,6 +82,38 @@ class Web3jRelayerChainGatewayTest {
     }
 
     @Test
+    void readsOnChainComponentLinkAndRecallFlags() {
+        responseBody = "{\"jsonrpc\":\"2.0\",\"id\":$ID,\"result\":\""
+                + "0x" + "0".repeat(63) + "1" + "\"}";
+        assertThat(gateway().isComponentLinked("0x" + "a".repeat(64), "0x" + "b".repeat(64)))
+                .isTrue();
+        assertThat(requests.getFirst().at("/params/0/data").asString())
+                .startsWith(Hash.sha3String("isComponentLinked(bytes32,bytes32)").substring(0, 10));
+
+        String extended = "0x"
+                + "0".repeat(63) + "1"
+                + "0".repeat(63) + "2"
+                + "0".repeat(64)
+                + "0".repeat(63) + "1"
+                + "0".repeat(64)
+                + "0".repeat(64)
+                + "0".repeat(64);
+        responseBody = "{\"jsonrpc\":\"2.0\",\"id\":$ID,\"result\":\"" + extended + "\"}";
+        assertThat(gateway().isBatchRecalled("0x" + "a".repeat(64))).isTrue();
+    }
+
+    @Test
+    void malformedOnChainFlagsAreUnavailableNotFalseSuccess() {
+        responseBody = "{\"jsonrpc\":\"2.0\",\"id\":$ID,\"result\":\"0x12\"}";
+
+        assertThatThrownBy(() -> gateway().isComponentLinked(
+                "0x" + "a".repeat(64), "0x" + "b".repeat(64)))
+                .isInstanceOf(ChainUnavailableException.class);
+        assertThatThrownBy(() -> gateway().isBatchRecalled("0x" + "a".repeat(64)))
+                .isInstanceOf(ChainUnavailableException.class);
+    }
+
+    @Test
     void invalidBatchResultIsNotTreatedAsSuccess() {
         responseBody = "{\"jsonrpc\":\"2.0\",\"id\":$ID,\"result\":\"0x1234\"}";
 

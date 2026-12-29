@@ -70,6 +70,32 @@ public class KuboReportStorage implements ReportStorage {
         return new StoredReport(cid, PROVIDER);
     }
 
+    @Override
+    public byte[] fetch(String cid) {
+        if (cid == null || !CidValidator.isValid(cid)) {
+            throw new ReportStorageException(
+                    Reason.REJECTED, "CID is invalid: " + cid, null);
+        }
+        byte[] bytes = call("cat", () -> restClient.post()
+                .uri(uri -> uri.path("/api/v0/cat")
+                        .queryParam("arg", cid)
+                        .queryParam("length", maxReportBytes + 1)
+                        .build())
+                .retrieve()
+                .body(byte[].class));
+        if (bytes == null || bytes.length == 0) {
+            throw new ReportStorageException(
+                    Reason.INVALID_RESPONSE, "Kubo returned no bytes for " + cid, null);
+        }
+        if (bytes.length > maxReportBytes) {
+            throw new ReportStorageException(
+                    Reason.REJECTED,
+                    "document has " + bytes.length + " bytes, limit is " + maxReportBytes,
+                    null);
+        }
+        return bytes;
+    }
+
     private String add(byte[] report) {
         MultipartBodyBuilder body = new MultipartBodyBuilder();
         body.part("file", new ByteArrayResource(report))

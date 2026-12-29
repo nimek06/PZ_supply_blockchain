@@ -728,3 +728,105 @@ def test_get_qa_candidate_requires_token() -> None:
     with pytest.raises(ValueError):
         without_token.get_qa_candidate(COMMAND_ID)
     assert backend.requests == []
+
+
+# --- create_batch / link_components / recall_batch (W7-11, DEC-18) -------------
+
+BATCH_PATH = "/api/v1/batches"
+COMPONENT_ID = "0x" + "cd" * 32
+
+
+def test_create_batch_default_body_is_empty() -> None:
+    backend = FakeBackend(accepted())
+    with backend.client() as client:
+        client.create_batch("operator-key-0001")
+    assert str(backend.requests[0].url) == f"{BASE_URL}{BATCH_PATH}"
+    assert json.loads(backend.bodies[0]) == {}
+    assert backend.requests[0].headers["Idempotency-Key"] == "operator-key-0001"
+
+
+def test_create_batch_with_dec18_fields() -> None:
+    backend = FakeBackend(accepted())
+    dpp = {
+        "dppSchemaVersion": 1,
+        "standard": "EU-ESPR-2024-1781-DEMO",
+        "product": {"productType": "EBIKE", "name": "CityPro E1"},
+        "economicOperator": {"manufacturer": "VeloTech (DEMO)", "countryCode": "PL"},
+    }
+    with backend.client() as client:
+        client.create_batch(
+            "operator-key-0002",
+            product_type="EBIKE",
+            component_batch_ids=[COMPONENT_ID],
+            dpp_metadata=dpp,
+        )
+    body = json.loads(backend.bodies[0])
+    assert body["productType"] == "EBIKE"
+    assert body["componentBatchIds"] == [COMPONENT_ID]
+    assert body["dppMetadata"] == dpp
+
+
+def test_create_batch_rejects_bad_product_type() -> None:
+    backend = FakeBackend(accepted())
+    with backend.client() as client, pytest.raises(ValueError):
+        client.create_batch("operator-key-0003", product_type="lowercase")
+    assert backend.requests == []
+
+
+def test_create_batch_rejects_duplicate_components() -> None:
+    backend = FakeBackend(accepted())
+    with backend.client() as client, pytest.raises(ValueError):
+        client.create_batch(
+            "operator-key-0004", component_batch_ids=[COMPONENT_ID, COMPONENT_ID]
+        )
+    assert backend.requests == []
+
+
+def test_link_components_posts_to_components_path() -> None:
+    backend = FakeBackend(accepted())
+    with backend.client() as client:
+        client.link_components(BATCH_ID, [COMPONENT_ID], idempotency_key="link-key-0001")
+    request = backend.requests[0]
+    assert request.method == "POST"
+    assert str(request.url) == f"{BASE_URL}/api/v1/batches/{BATCH_ID}/components"
+    assert request.headers["Idempotency-Key"] == "link-key-0001"
+    assert json.loads(backend.bodies[0]) == {"componentBatchIds": [COMPONENT_ID]}
+
+
+def test_link_components_requires_token() -> None:
+    backend = FakeBackend(accepted())
+    without_token = SimulatorApiClient(
+        BASE_URL, client=httpx.Client(transport=httpx.MockTransport(backend))
+    )
+    with pytest.raises(ValueError):
+        without_token.link_components(
+            BATCH_ID, [COMPONENT_ID], idempotency_key="link-key-0002"
+        )
+    assert backend.requests == []
+
+
+def test_recall_batch_posts_reason() -> None:
+    backend = FakeBackend(accepted())
+    with backend.client() as client:
+        client.recall_batch(
+            BATCH_ID,
+            reason_hash="0x" + "ee" * 32,
+            reason_cid="bafkreitest",
+            idempotency_key="recall-key-0001",
+        )
+    request = backend.requests[0]
+    assert str(request.url) == f"{BASE_URL}/api/v1/batches/{BATCH_ID}/recall"
+    assert json.loads(backend.bodies[0]) == {
+        "reasonHash": "0x" + "ee" * 32,
+        "reasonCid": "bafkreitest",
+    }
+
+
+def test_recall_batch_rejects_bad_reason_hash() -> None:
+    backend = FakeBackend(accepted())
+    with backend.client() as client, pytest.raises(ValueError):
+        client.recall_batch(
+            BATCH_ID, reason_hash="0x1234", reason_cid="x", idempotency_key="recall-key-0002"
+        )
+    assert backend.requests == []
+

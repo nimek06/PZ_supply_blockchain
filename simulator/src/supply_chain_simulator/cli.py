@@ -103,6 +103,17 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--export-dec18-fixtures",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="DIR",
+        help=(
+            "zapisz fixture'y DEC-18 (certyfikat wszystkich etapów + raport dostawy) "
+            "(domyślnie katalog shared/fixtures) i zakończ"
+        ),
+    )
+    parser.add_argument(
         "--station-key-out",
         metavar="PATH",
         help=(
@@ -740,6 +751,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             return EXIT_FAILURE
         for path in paths:
             print(f"zapisano certyfikat negatywny: {path}")
+        return EXIT_OK
+
+    if args.export_dec18_fixtures is not None:
+        # Import lokalny: pakiet nie ładuje eth-account przy samym imporcie.
+        from pathlib import Path
+
+        from supply_chain_simulator.vector import write_dec18_fixtures
+
+        directory = Path(args.export_dec18_fixtures) if args.export_dec18_fixtures else None
+        try:
+            paths = write_dec18_fixtures(directory)
+        except OSError as exc:
+            print(f"error: nie udało się zapisać fixturów DEC-18: {exc}", file=sys.stderr)
+            return EXIT_FAILURE
+        for path in paths:
+            print(f"zapisano fixture DEC-18: {path}")
         return EXIT_OK
 
     if args.export_signature_vector is not None or args.export_certificate_fixture is not None:

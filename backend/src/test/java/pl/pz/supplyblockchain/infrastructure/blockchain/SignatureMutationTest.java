@@ -83,7 +83,7 @@ class SignatureMutationTest {
                         m -> m.remove(m.keySet().iterator().next()))),
                 mutation("measurements: renamed key", r -> withMeasurements(r, m -> {
                     String key = m.keySet().iterator().next();
-                    Long value = m.remove(key);
+                    Object value = m.remove(key);
                     m.put(key + "X", value);
                 })));
     }
@@ -99,7 +99,8 @@ class SignatureMutationTest {
     @Test
     void changingEachMeasurementValueChangesReportHash() {
         for (String key : report.measurements().keySet()) {
-            TelemetryReport mutated = withMeasurements(report, m -> m.put(key, m.get(key) + 1));
+            TelemetryReport mutated = withMeasurements(report, m -> m.put(key,
+                    ((Number) m.get(key)).longValue() + 1));
 
             assertThat(CANONICALIZER.canonicalize(mutated).reportHash())
                     .as("measurements." + key)
@@ -109,7 +110,7 @@ class SignatureMutationTest {
 
     @Test
     void measurementOrderDoesNotChangeReportHash() {
-        Map<String, Long> reversed = new LinkedHashMap<>();
+        Map<String, Object> reversed = new LinkedHashMap<>();
         List<String> keys = List.copyOf(report.measurements().keySet());
         for (int i = keys.size() - 1; i >= 0; i--) {
             reversed.put(keys.get(i), report.measurements().get(keys.get(i)));
@@ -248,14 +249,14 @@ class SignatureMutationTest {
     }
 
     private static TelemetryReport withReport(TelemetryReport base, String batchId, int stageId,
-            String stationAddress, long timestamp, Map<String, Long> measurements, boolean qaPassed) {
+            String stationAddress, long timestamp, Map<String, Object> measurements, boolean qaPassed) {
         return new TelemetryReport(base.schemaVersion(), batchId, stageId, stationAddress, timestamp,
                 measurements, qaPassed);
     }
 
     private static TelemetryReport withMeasurements(TelemetryReport base,
-            java.util.function.Consumer<Map<String, Long>> change) {
-        Map<String, Long> copy = new LinkedHashMap<>(base.measurements());
+            java.util.function.Consumer<Map<String, Object>> change) {
+        Map<String, Object> copy = new LinkedHashMap<>(base.measurements());
         change.accept(copy);
         return withReport(base, base.batchId(), base.stageId(), base.stationAddress(), base.timestamp(),
                 copy, base.qaPassed());

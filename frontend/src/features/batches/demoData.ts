@@ -26,6 +26,7 @@ function batch(batchNumber: string, nextStage: number | null, stale = false): Ba
     completed: nextStage === null,
     nextStage,
     projection: stale ? { lastIndexedBlock: 17, requiredConfirmations: 1, stale: true } : freshProjection,
+    ...demoDec18Fields(batchNumber),
   }
 }
 

@@ -119,6 +119,19 @@ zaliczone. Stan na 2026-12-14.
 | `test_scenario.py` | nowe scenariusze | ładują się i mają oczekiwane kroki (`403 CERTIFICATE_INVALID`, retry) |
 | `test_cli_scenario.py` | `--repeat-submit` w `--dry-run` | plan zawiera liczbę ponowień; `0` → błąd użycia |
 
+**Simulator - W7-11 (modele DEC-18, 2026-12-15).** `cd simulator && .venv/bin/python -m pytest`
+= **477 passed, 1 skipped** (było 455+1; +22). Zaktualizowano modele/generatory/walidator
+i klienta pod schemat `W7-06` (gałąź `origin/mikolaj/week7+8`): `profiles.py` czyta nową
+strukturę `allOf` (`anyOf` produkcja / `IN_TRANSIT`) i profil `profileDeliveryV1`;
+`models.py` dodaje `DeliveryReport` i etap 4 (`StageId` 0..4 dla podpisu, `ProductionStageId`
+0..3 dla `Report`); `telemetry.py` generator dostawy; `client.py` `create_batch` (DEC-18:
+`productType`/`componentBatchIds`/`dppMetadata`), `link_components`, `recall_batch`;
+fixture'y DEC-18 (`station-certificate-all-stages.json`, `report-delivery-stage4.json`) +
+`--export-dec18-fixtures`. Testy `0..3` zachowane; nowe: `test_delivery.py`,
+`test_dec18_fixtures.py` i rozszerzony `test_client.py`. **Uwaga (zmiana integracyjna):**
+`shared/schemas/station-certificate.schema.json` rozszerzono o `allowedStageIds 0..4` —
+dotyczy weryfikatorów Javy (Osoba 2) i TS (Osoba 3), do potwierdzenia.
+
 **Skrypty symulatora (Osoba 4) - ZROBIONE i POTWIERDZONE NA ŻYWO 2026-12-14.**
 `bash -n` i `--dry-run` wszystkich skryptów przechodzą. Przebieg na żywo na realnym stosie
 (Anvil 31337 + Kubo + PostgreSQL, backend z workerem/relayerem i indexerem, harness

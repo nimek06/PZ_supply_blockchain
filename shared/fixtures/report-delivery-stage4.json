@@ -1,0 +1,99 @@
+{
+  "vectorVersion": 1,
+  "description": "Poprawny raport dostawy (etap 4 DELIVERY, profil profileDeliveryV1, DEC-18): przystanek SHOP_DELIVERY z delivered=true i lat/lng, podpis stacji Anvil #1. Oczekiwane `202` i `outcome=ACCEPTED` po StageCompleted (partia completed=true). `stationCertificateId` wskazuje certyfikat z maską wszystkich etapów (CERT-2026-0003, stageMask 31). Klucze to publiczne klucze deweloperskie Anvil - nie zasilaj ich na Amoy.",
+  "domainTypeString": "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)",
+  "domain": {
+    "name": "SupplyChain",
+    "version": "1",
+    "chainId": 31337,
+    "verifyingContract": "0x5fbdb2315678afecb367f032d93f642f64180aa3"
+  },
+  "batchNumber": "B-2026-0008",
+  "report": {
+    "schemaVersion": 1,
+    "batchId": "0x82a0aeb52076935141d7afd28170db1089279945f646202495b30c9d2c60046e",
+    "stageId": 4,
+    "stationAddress": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+    "timestamp": 1800000000,
+    "measurements": {
+      "checkpointType": "SHOP_DELIVERY",
+      "location": "Sklep rowerowy, Warszawa",
+      "countryCode": "PL",
+      "carrier": "VeloTech Logistics",
+      "shipmentRef": "PL-2026-001",
+      "sealIntact": true,
+      "delivered": true,
+      "lat": 52.2297,
+      "lng": 21.0122
+    },
+    "qaPassed": true
+  },
+  "canonicalReportJcs": "{\"batchId\":\"0x82a0aeb52076935141d7afd28170db1089279945f646202495b30c9d2c60046e\",\"measurements\":{\"carrier\":\"VeloTech Logistics\",\"checkpointType\":\"SHOP_DELIVERY\",\"countryCode\":\"PL\",\"delivered\":true,\"lat\":52.2297,\"lng\":21.0122,\"location\":\"Sklep rowerowy, Warszawa\",\"sealIntact\":true,\"shipmentRef\":\"PL-2026-001\"},\"qaPassed\":true,\"schemaVersion\":1,\"stageId\":4,\"stationAddress\":\"0x70997970c51812dc3a010c7d01b50e0d17dc79c8\",\"timestamp\":1800000000}",
+  "reportHash": "0x0f06ab1555a2f9604b7abd70b54c5edfc084591e2ac71204ae8056b72aa38bcb",
+  "stageCompletion": {
+    "typeString": "StageCompletion(bytes32 batchId,uint32 stageId,bytes32 reportHash,bool qaPassed,uint256 deadline)",
+    "types": {
+      "EIP712Domain": [
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "version",
+          "type": "string"
+        },
+        {
+          "name": "chainId",
+          "type": "uint256"
+        },
+        {
+          "name": "verifyingContract",
+          "type": "address"
+        }
+      ],
+      "StageCompletion": [
+        {
+          "name": "batchId",
+          "type": "bytes32"
+        },
+        {
+          "name": "stageId",
+          "type": "uint32"
+        },
+        {
+          "name": "reportHash",
+          "type": "bytes32"
+        },
+        {
+          "name": "qaPassed",
+          "type": "bool"
+        },
+        {
+          "name": "deadline",
+          "type": "uint256"
+        }
+      ]
+    },
+    "message": {
+      "batchId": "0x82a0aeb52076935141d7afd28170db1089279945f646202495b30c9d2c60046e",
+      "stageId": 4,
+      "reportHash": "0x0f06ab1555a2f9604b7abd70b54c5edfc084591e2ac71204ae8056b72aa38bcb",
+      "qaPassed": true,
+      "deadline": 1800000600
+    },
+    "digest": "0x65b96748878c6a28cabb92c4142574cc35cd91d99871e2798927b79244c5860c",
+    "signature": "0x0e0a0087bb18add9d6a201973944b5f2f3038d7295fb10040797c28eab8cb96d059ac783eb5af369182a013ff887eb332ddfbdacfc863920d85be48adac833111b",
+    "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+  },
+  "submission": {
+    "stationCertificateId": "0x7da61d7cec8038bf1de1378622332cb110bd86eb032325bd990c6404f9a4c876",
+    "reportHash": "0x0f06ab1555a2f9604b7abd70b54c5edfc084591e2ac71204ae8056b72aa38bcb",
+    "deadline": 1800000600,
+    "signature": "0x0e0a0087bb18add9d6a201973944b5f2f3038d7295fb10040797c28eab8cb96d059ac783eb5af369182a013ff887eb332ddfbdacfc863920d85be48adac833111b"
+  },
+  "expectedOutcome": {
+    "status": 202,
+    "outcome": "ACCEPTED",
+    "event": "StageCompleted"
+  }
+}

@@ -36,7 +36,12 @@ CERTIFICATE_SCHEMA_VERSION = 1
 #: Wersja obwiedni certyfikatu: `payload` + podpis wystawcy (DEC-13).
 CERTIFICATE_ENVELOPE_VERSION = 1
 STAGE_MIN = 0
-STAGE_MAX = 3
+#: Najwyższy etap produkcyjny (0..3); etap 4 to dostawa (`DELIVERY`, DEC-18).
+PRODUCTION_STAGE_MAX = 3
+#: Etap dostawy (DEC-18).
+DELIVERY_STAGE = 4
+#: Najwyższy etap, jaki może trafić do podpisu `StageCompletion` (0..4).
+STAGE_MAX = DELIVERY_STAGE
 #: Granica bezpiecznych liczb całkowitych w JSON (Number.MAX_SAFE_INTEGER).
 MAX_SAFE_INTEGER = 9_007_199_254_740_991
 
@@ -46,7 +51,13 @@ SIGNATURE_PATTERN = r"^0x[0-9a-f]{130}$"
 MEASUREMENT_KEY_PATTERN = r"^[a-z][A-Za-z0-9]*$"
 
 Hex32 = Annotated[str, StringConstraints(pattern=HEX_32_PATTERN)]
+#: Etap podpisywany `StageCompletion`/`StageApproval` i opisany w scenariuszu (0..4).
 StageId = Annotated[int, Field(ge=STAGE_MIN, le=STAGE_MAX)]
+#: Etap raportu produkcji `Report` (0..3); etap 4 ma osobny model `DeliveryReport`.
+ProductionStageId = Annotated[int, Field(ge=STAGE_MIN, le=PRODUCTION_STAGE_MAX)]
+#: Wartość pomiaru w raporcie dostawy (profil `profileDeliveryV1`): liczba całkowita
+#: lub zmiennoprzecinkowa, tekst albo bool.
+MeasurementValue = int | float | str | bool
 SafeInt = Annotated[int, Field(ge=0, le=MAX_SAFE_INTEGER)]
 ChainId = Annotated[int, Field(ge=1, le=MAX_SAFE_INTEGER)]
 Signature65 = Annotated[str, StringConstraints(pattern=SIGNATURE_PATTERN)]
@@ -80,11 +91,15 @@ class Eip712Domain(StrictModel):
 
 
 class Report(StrictModel):
-    """Raport v1 - dokładnie ta treść jest kanonizowana i podpisywana."""
+    """Raport v1 - dokładnie ta treść jest kanonizowana i podpisywana.
+
+    Etapy produkcji `0..3`. Raport dostawy (etap 4) ma osobny model `DeliveryReport`,
+    bo jego pomiary nie są wyłącznie całkowite.
+    """
 
     schemaVersion: Literal[1]
     batchId: Hex32
-    stageId: StageId
+    stageId: ProductionStageId
     stationAddress: str
     timestamp: SafeInt
     measurements: dict[str, SafeInt]
@@ -98,6 +113,38 @@ class Report(StrictModel):
     @field_validator("measurements")
     @classmethod
     def _validate_measurements(cls, value: dict[str, int]) -> dict[str, int]:
+        if not value:
+            raise ValueError("measurements nie może być pusty")
+        for key in value:
+            if not re.fullmatch(MEASUREMENT_KEY_PATTERN, key):
+                raise ValueError(f"niedozwolony klucz pomiaru: {key!r}")
+        return value
+
+
+class DeliveryReport(StrictModel):
+    """Raport dostawy (etap 4, DEC-18) - profil `profileDeliveryV1`.
+
+    Ta sama obwiednia co `Report`, ale pomiary są mieszane (tekst/bool/liczby, np.
+    `checkpointType`, `lat`/`lng`), więc nie mieszczą się w `Report.measurements`
+    (tylko całkowite). `stageId` to zawsze 4.
+    """
+
+    schemaVersion: Literal[1]
+    batchId: Hex32
+    stageId: Literal[4]
+    stationAddress: str
+    timestamp: SafeInt
+    measurements: dict[str, MeasurementValue]
+    qaPassed: bool
+
+    @field_validator("stationAddress")
+    @classmethod
+    def _normalize(cls, value: str) -> str:
+        return normalize_address(value)
+
+    @field_validator("measurements")
+    @classmethod
+    def _validate_measurements(cls, value: dict[str, Any]) -> dict[str, Any]:
         if not value:
             raise ValueError("measurements nie może być pusty")
         for key in value:
@@ -171,7 +218,7 @@ class CertificatePayload(StrictModel):
         if not value:
             raise ValueError("allowedStageIds nie może być puste")
         if value != sorted(set(value)):
-            raise ValueError("allowedStageIds musi być rosnącą listą unikalnych etapów 0..3")
+            raise ValueError("allowedStageIds musi być rosnącą listą unikalnych etapów 0..4")
         return value
 
     @model_validator(mode="after")
@@ -194,7 +241,7 @@ class StationCertificate(StrictModel):
     signature: Signature65
 
 
-def report_payload(report: Report) -> dict[str, Any]:
+def report_payload(report: Report | DeliveryReport) -> dict[str, Any]:
     """Zwraca dict raportu gotowy do kanonizacji (bez pól `None`)."""
     return report.model_dump(mode="json")
 

@@ -11,6 +11,6 @@ public record TelemetryReportRequest(
         Integer stageId,
         String stationAddress,
         Long timestamp,
-        @JsonDeserialize(using = MeasurementsDeserializer.class) Map<String, Long> measurements,
+        @JsonDeserialize(using = MeasurementsDeserializer.class) Map<String, Object> measurements,
         Boolean qaPassed) {
 }
