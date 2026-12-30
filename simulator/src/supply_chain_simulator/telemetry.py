@@ -198,12 +198,19 @@ def generate_delivery_report(
     carrier: str,
     shipment_ref: str,
     delivered: bool,
+    stage_id: int = DELIVERY_STAGE,
     seal_intact: bool = True,
     lat: float | None = None,
     lng: float | None = None,
     qa_passed: bool = True,
 ) -> DeliveryReport:
-    """Buduje raport dostawy (etap 4) z pomiarów checkpointu."""
+    """Buduje raport dostawy / checkpointu transportu z pomiarów checkpointu.
+
+    `stage_id` 4 (domyślnie) to przystanek trasy dostawy (`DELIVERY`); `0..3` to
+    transfer międzyfabryczny `IN_TRANSIT` w trakcie produkcji. Model `DeliveryReport`
+    waliduje zakres, a profil `profileDeliveryV1` wymaga `delivered=false` dla
+    etapów 0..3.
+    """
     measurements = generate_delivery_measurements(
         checkpoint_type=checkpoint_type,
         location=location,
@@ -218,7 +225,7 @@ def generate_delivery_report(
     return DeliveryReport(
         schemaVersion=1,
         batchId=batch_id,
-        stageId=DELIVERY_STAGE,
+        stageId=stage_id,
         stationAddress=station_address,
         timestamp=timestamp,
         measurements=measurements,
