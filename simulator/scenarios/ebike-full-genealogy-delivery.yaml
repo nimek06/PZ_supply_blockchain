@@ -1,0 +1,285 @@
+scenarioVersion: 1
+name: ebike-full-genealogy-delivery
+description: >-
+  Pełny łańcuch od śrubki do sklepu (DEC-18, tydzień 8). Drzewo: SCREWS, CELLS,
+  FRAME, MOTOR -> BATTERY (EU Battery Passport LMT + transfer międzyfabryczny
+  CN -> PL) -> EBIKE (ESPR + przyrostowo dopięte SCREWS + 4 przystanki dostawy
+  Shenzhen -> Rotterdam -> Poznań -> Warszawa). Każda partia przechodzi etapy
+  0..3 z bramką QA (dwa klucze: stacja + operator zmiany, `--qa-key`) i kończy
+  się dostawą. Numery partii nadaje backend (B-2026-0001..0006), więc skrypt
+  `scripts/demo-full-supply-chain.sh` uruchamia całość jedną komendą.
+station:
+  reference: ST-001
+seed: 20261230
+batches:
+  - key: SCREWS
+    productType: SCREWS
+    dppMetadata:
+      dppSchemaVersion: 1
+      standard: EU-ESPR-2024-1781-DEMO
+      product:
+        productType: SCREWS
+        name: Śrubki nierdzewne M5x16 A2-70 (DEMO)
+      economicOperator:
+        manufacturer: FastFix Components Sp. z o.o. (DEMO)
+        countryCode: PL
+    steps:
+      - stageId: 0
+      - stageId: 1
+      - stageId: 2
+        approve:
+          - operator: primary
+      - stageId: 3
+      - stageId: 4
+        checkpoint:
+          checkpointType: WAREHOUSE_ARRIVAL
+          location: Magazyn komponentów (Bielsko-Biała, PL)
+          countryCode: PL
+          carrier: FastFix Logistics
+          shipmentRef: PL-SCR-2026-001
+          delivered: true
+          lat: 49.8224
+          lng: 19.0584
+  - key: CELLS
+    productType: CELLS
+    dppMetadata:
+      dppSchemaVersion: 1
+      standard: EU-ESPR-2024-1781-DEMO
+      product:
+        productType: CELLS
+        name: Ogniwa Li-Ion 21700 NMC 5000 mAh (DEMO)
+      economicOperator:
+        manufacturer: Shenzhen CellTech Co. (DEMO)
+        countryCode: CN
+    steps:
+      - stageId: 0
+      - stageId: 1
+      - stageId: 2
+        approve:
+          - operator: primary
+      - stageId: 3
+      - stageId: 4
+        checkpoint:
+          checkpointType: WAREHOUSE_ARRIVAL
+          location: Zakład pakietowania baterii (Wrocław, PL)
+          countryCode: PL
+          carrier: DHL Global
+          shipmentRef: CN-CEL-2026-002
+          delivered: true
+          lat: 51.1079
+          lng: 17.0385
+  - key: FRAME
+    productType: FRAME
+    dppMetadata:
+      dppSchemaVersion: 1
+      standard: EU-ESPR-2024-1781-DEMO
+      product:
+        productType: FRAME
+        name: Rama aluminiowa 6061-T6 (rozmiar M, DEMO)
+      economicOperator:
+        manufacturer: Ningbo Alloy Works (DEMO)
+        countryCode: CN
+    steps:
+      - stageId: 0
+      - stageId: 1
+      - stageId: 2
+        approve:
+          - operator: primary
+      - stageId: 3
+      - stageId: 4
+        checkpoint:
+          checkpointType: WAREHOUSE_ARRIVAL
+          location: Montownia e-bike (Poznań, PL)
+          countryCode: PL
+          carrier: Maersk Line
+          shipmentRef: CN-FRM-2026-003
+          delivered: true
+          lat: 52.4064
+          lng: 16.9252
+  - key: MOTOR
+    productType: MOTOR
+    dppMetadata:
+      dppSchemaVersion: 1
+      standard: EU-ESPR-2024-1781-DEMO
+      product:
+        productType: MOTOR
+        name: Silnik centralny 250 W / 80 Nm (DEMO)
+      economicOperator:
+        manufacturer: Munich Drive Systems GmbH (DEMO)
+        countryCode: DE
+    steps:
+      - stageId: 0
+      - stageId: 1
+      - stageId: 2
+        approve:
+          - operator: primary
+      - stageId: 3
+      - stageId: 4
+        checkpoint:
+          checkpointType: WAREHOUSE_ARRIVAL
+          location: Montownia e-bike (Poznań, PL)
+          countryCode: PL
+          carrier: DB Schenker
+          shipmentRef: DE-MOT-2026-004
+          delivered: true
+          lat: 52.4064
+          lng: 16.9252
+  - key: BATTERY
+    productType: BATTERY
+    components:
+      - SCREWS
+      - CELLS
+    dppMetadata:
+      dppSchemaVersion: 1
+      standard: EU-BATTERY-2023-1542-LMT-DEMO
+      product:
+        productType: BATTERY
+        name: VeloPack LMT 48V 500Wh (DEMO)
+        model: VP-LMT-48-500
+        batchQuantity: 10
+      economicOperator:
+        manufacturer: EuroCell Pack Assembly Sp. z o.o. (DEMO)
+        countryCode: PL
+        eori: PL987654321000000
+      sustainability:
+        carbonFootprintKgCo2e: 42
+        recycledContentPercent: 18
+      batteryPassport:
+        batteryCategory: LMT
+        chemistry: NMC-811
+        nominalVoltageMv: 48000
+        ratedCapacityWh: 500
+        ratedCapacityAh: 10
+        expectedLifetimeCycles: 1000
+        carbonFootprintPerformanceClass: B
+        recycledMaterialsPercent:
+          cobalt: 16
+          lithium: 6
+          nickel: 6
+          lead: 0
+        safeDisassemblyNote: Rozładuj poniżej 30% SOC przed demontażem obudowy i śrub M5.
+    steps:
+      - stageId: 0
+      - stageId: 1
+        checkpoint:
+          checkpointType: INTER_FACTORY_TRANSFER
+          location: Shenzhen (CN) -> Wrocław (PL)
+          countryCode: PL
+          carrier: Maersk Line
+          shipmentRef: CN-PL-2026-BAT-01
+          delivered: false
+      - stageId: 1
+      - stageId: 2
+        approve:
+          - operator: primary
+      - stageId: 3
+      - stageId: 4
+        checkpoint:
+          checkpointType: WAREHOUSE_ARRIVAL
+          location: Montownia e-bike (Poznań, PL)
+          countryCode: PL
+          carrier: EuroCell Logistics
+          shipmentRef: PL-BAT-2026-005
+          delivered: true
+          lat: 52.4064
+          lng: 16.9252
+  - key: EBIKE
+    productType: EBIKE
+    components:
+      - BATTERY
+      - FRAME
+      - MOTOR
+    link:
+      - SCREWS
+    dppMetadata:
+      dppSchemaVersion: 1
+      standard: EU-ESPR-2024-1781-DEMO
+      product:
+        productType: EBIKE
+        name: CityPro E1 Electric Bicycle (DEMO)
+        model: CP-E1-2026-M
+        gtin: '05901234567890'
+        serialRange: CPE1-2026-0001..0010
+        batchQuantity: 10
+      economicOperator:
+        manufacturer: VeloTech Mobility Sp. z o.o. (DEMO)
+        countryCode: PL
+        eori: PL123456789000000
+        contactEmail: dpp-demo@velotech.example
+      sustainability:
+        carbonFootprintKgCo2e: 168
+        carbonFootprintScope: cradle-to-gate-demo
+        recycledContentPercent: 38
+        materials:
+          - name: Aluminium 6061-T6
+            sharePercent: 54
+            recycledPercent: 45
+          - name: Lithium-Ion Battery Pack (LMT)
+            sharePercent: 16
+            recycledPercent: 18
+          - name: Steel & Fasteners (A2-70)
+            sharePercent: 18
+            recycledPercent: 60
+          - name: Rubber, Copper & Electronics
+            sharePercent: 12
+            recycledPercent: 10
+      circularity:
+        warrantyMonths: 24
+        sparePartsAvailableYears: 7
+        repairabilityScore: 82
+        disassemblyGuideUrl: https://velotech.example/guides/cp-e1-disassembly
+        recyclingInstructions: Oddaj baterię LMT do punktu zbiórki; ramę i śruby do recyklingu metali.
+      compliance:
+        ceMarked: true
+        referenceStandards:
+          - EN 15194 (demo)
+          - EU 2024/1781 (demo)
+        demoDisclaimer: Dane demonstracyjne - nie stanowią certyfikacji prawnej.
+    steps:
+      - stageId: 0
+      - stageId: 1
+      - stageId: 2
+        approve:
+          - operator: primary
+      - stageId: 3
+      - stageId: 4
+        checkpoint:
+          checkpointType: FACTORY_DISPATCH
+          location: Fabryka montażowa (Shenzhen, CN)
+          countryCode: CN
+          carrier: Maersk Line
+          shipmentRef: CN-EBK-2026-006-1
+          delivered: false
+          lat: 22.5431
+          lng: 114.0579
+      - stageId: 4
+        checkpoint:
+          checkpointType: PORT_ARRIVAL
+          location: Port of Rotterdam (Maasvlakte II, NL)
+          countryCode: NL
+          carrier: Maersk Line
+          shipmentRef: CN-EBK-2026-006-2
+          delivered: false
+          lat: 51.949
+          lng: 4.025
+      - stageId: 4
+        checkpoint:
+          checkpointType: WAREHOUSE_ARRIVAL
+          location: Magazyn centralny (Poznań, PL)
+          countryCode: PL
+          carrier: VeloTech Logistics
+          shipmentRef: CN-EBK-2026-006-3
+          delivered: false
+          lat: 52.4064
+          lng: 16.9252
+      - stageId: 4
+        checkpoint:
+          checkpointType: SHOP_DELIVERY
+          location: Sklep rowerowy (Warszawa, PL)
+          countryCode: PL
+          carrier: VeloTech Logistics
+          shipmentRef: CN-EBK-2026-006-4
+          delivered: true
+          lat: 52.2297
+          lng: 21.0122
+

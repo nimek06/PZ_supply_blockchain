@@ -90,9 +90,38 @@ from supply_chain_simulator.canonical import canonical_bytes, keccak256_hex
 source, target = Path(sys.argv[1]), Path(sys.argv[2])
 report = json.loads(source.read_text(encoding="utf-8"))
 measurements = report.get("measurements") or {}
-# Podmieniamy jedną wartość pomiaru (demonstracyjna zmiana po zapisie).
-key = next(iter(measurements))
-measurements[key] = measurements[key] + 1
+
+
+def _tamper(value):
+    """Zmienia jedną wartość tak, by zmienił się hash (JCS), a typ pozostał sensowny."""
+    if isinstance(value, bool):
+        return not value
+    if isinstance(value, (int, float)):
+        return value + 1
+    if isinstance(value, str):
+        return value + "-tampered"
+    return None
+
+
+# Preferuj pole liczbowe (np. lat/lng przystanku), potem tekstowe, na końcu bool.
+changed = False
+for candidate in ("lat", "lng"):
+    if isinstance(measurements.get(candidate), (int, float)) and not isinstance(
+        measurements.get(candidate), bool
+    ):
+        measurements[candidate] = measurements[candidate] + 1
+        changed = True
+        break
+if not changed:
+    for key, value in measurements.items():
+        replacement = _tamper(value)
+        if replacement is not None:
+            measurements[key] = replacement
+            changed = True
+            break
+if not changed:
+    raise SystemExit("nie znaleziono pola do podmiany w raporcie")
+
 report["measurements"] = measurements
 target.write_text(canonical_bytes(report).decode("utf-8"), encoding="utf-8")
 print(keccak256_hex(canonical_bytes(report)))
