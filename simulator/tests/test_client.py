@@ -830,3 +830,121 @@ def test_recall_batch_rejects_bad_reason_hash() -> None:
         )
     assert backend.requests == []
 
+
+# --- odczyty genealogii, recallu i historii (W8-10, DEC-18) --------------------
+
+
+def _page() -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "items": [
+                {
+                    "batchId": COMPONENT_ID,
+                    "batchNumber": "B-2026-0002",
+                    "productType": "CELLS",
+                    "completed": True,
+                    "recalled": False,
+                    "txHash": "0x" + "aa" * 32,
+                    "blockNumber": 7,
+                    "blockTimestamp": 1_800_000_000,
+                }
+            ],
+            "nextCursor": None,
+            "projection": {"lastIndexedBlock": 7, "requiredConfirmations": 1, "stale": False},
+        },
+    )
+
+
+def test_get_batch_components_builds_query() -> None:
+    backend = FakeBackend(_page())
+    with backend.client() as client:
+        page = client.get_batch_components(BATCH_ID, product_type="CELLS", limit=10)
+    request = backend.requests[0]
+    assert request.method == "GET"
+    assert request.url.path == f"/api/v1/batches/{BATCH_ID}/components"
+    assert request.url.params["productType"] == "CELLS"
+    assert request.url.params["limit"] == "10"
+    assert page.items[0].productType == "CELLS"
+
+
+def test_get_batch_used_in_path() -> None:
+    backend = FakeBackend(_page())
+    with backend.client() as client:
+        client.get_batch_used_in(COMPONENT_ID)
+    assert str(backend.requests[0].url) == f"{BASE_URL}/api/v1/batches/{COMPONENT_ID}/used-in"
+
+
+def test_get_recall_status() -> None:
+    backend = FakeBackend(
+        httpx.Response(
+            200,
+            json={
+                "batchId": BATCH_ID,
+                "batchNumber": "B-2026-0006",
+                "directlyRecalled": False,
+                "anyComponentRecalled": True,
+                "recalledComponents": [
+                    {"depth": 2, "batchNumber": "B-2026-0002", "productType": "CELLS"}
+                ],
+                "projection": {"lastIndexedBlock": 9, "requiredConfirmations": 1, "stale": False},
+            },
+        )
+    )
+    with backend.client() as client:
+        status = client.get_recall_status(BATCH_ID)
+    assert status.anyComponentRecalled is True
+    assert status.recalledComponents[0].batchNumber == "B-2026-0002"
+
+
+def test_get_batch_impact() -> None:
+    backend = FakeBackend(
+        httpx.Response(
+            200,
+            json={
+                "sourceBatchId": COMPONENT_ID,
+                "sourceBatchNumber": "B-2026-0002",
+                "sourceProductType": "CELLS",
+                "sourceRecalled": True,
+                "impactedBatches": [
+                    {"depth": 1, "batchNumber": "B-2026-0005", "productType": "BATTERY"},
+                    {"depth": 2, "batchNumber": "B-2026-0006", "productType": "EBIKE"},
+                ],
+                "projection": {"lastIndexedBlock": 9, "requiredConfirmations": 1, "stale": False},
+            },
+        )
+    )
+    with backend.client() as client:
+        impact = client.get_batch_impact(COMPONENT_ID)
+    assert [entry.batchNumber for entry in impact.impactedBatches] == [
+        "B-2026-0005",
+        "B-2026-0006",
+    ]
+
+
+def test_get_batch_history_reads_in_transit() -> None:
+    backend = FakeBackend(
+        httpx.Response(
+            200,
+            json={
+                "items": [
+                    {"stageId": 4, "outcome": "IN_TRANSIT", "reportHash": "0x" + "ab" * 32},
+                    {"stageId": 4, "outcome": "COMPLETED", "reportHash": "0x" + "cd" * 32},
+                ],
+                "nextCursor": None,
+                "projection": {"lastIndexedBlock": 9, "requiredConfirmations": 1, "stale": False},
+            },
+        )
+    )
+    with backend.client() as client:
+        history = client.get_batch_history(BATCH_ID, limit=100)
+    assert [entry.outcome for entry in history.items] == ["IN_TRANSIT", "COMPLETED"]
+
+
+def test_reads_reject_bad_batch_id() -> None:
+    backend = FakeBackend(_page())
+    with backend.client() as client, pytest.raises(ValueError):
+        client.get_batch_components("not-a-batch-id")
+    assert backend.requests == []
+
+
