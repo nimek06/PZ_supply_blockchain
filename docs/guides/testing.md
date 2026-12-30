@@ -161,6 +161,70 @@ dotyczy weryfikatorów Javy (Osoba 2) i TS (Osoba 3), do potwierdzenia.
 `completed` z publicznej projekcji po potwierdzonym etapie (a dla tamper: wynik
 weryfikacji hasha w paszporcie).
 
+## Wyniki tygodnia 8 (pełny łańcuch, EU DPP, Instant Recall, Live Tamper)
+
+Zakres tygodnia 8 (T037): pełna symulacja od śrubki do sklepu, mapa trasy, EU DPP +
+Battery Passport LMT, genealogia `E-Bike → Bateria → Śrubki`, Instant Recall
+(`Ogniwa → Bateria → E-Bike`) i Live Tamper na raporcie dostawy. Stan na 2026-12-30.
+
+**Simulator (Osoba 4) - ZROBIONE.** `cd simulator && .venv/bin/python -m pytest`
+= **501 passed, 1 skipped** (było 477+1; +24). Nowe/rozszerzone testy:
+
+| Obszar | Test | Co sprawdza |
+|---|---|---|
+| `test_supply_chain.py` | model `SupplyChainScenario` | drzewo 6 partii z pliku, unikalność `key`, kolejność topologiczna (komponent przed produktem), brak self-referencji, `delivered` tylko na etapie 4, `approve` tylko na etapie 2, zgodność typów checkpointów z `telemetry` |
+| `test_supply_chain.py` | `SupplyChainRunner` (atrapy) | pełne drzewo 6 partii bez stosu: `create_batch` (metadane + komponenty), `link_components`, etapy + QA, checkpointy `IN_TRANSIT`, `completed`; recall; brak klucza QA → `RunnerError` |
+| `test_client.py` | odczyty DEC-18 | `/components` (filtr, paginacja), `/used-in`, `/recall-status`, `/impact`, `/history` (`IN_TRANSIT`), walidacja `batchId` |
+| `test_ipfs.py` | `pin_bytes` | ścieżka/nagłówek Kubo, ostatnia linia JSON, błąd HTTP, brak CID |
+| `test_cli_scenario.py` | `--supply-chain-scenario --dry-run` | plan 6 partii (transfer, przystanki), brak `--qa-key` → błąd użycia |
+| `test_delivery.py` | `DeliveryReport.stageId` 0..4 | transfer międzyfabryczny (etap 0..3) dozwolony; poza zakresem odrzucone |
+
+**Przebieg na żywo 2026-12-30** (harness `backend/scripts/local-e2e/`: Anvil 31337 +
+Kubo + PostgreSQL, backend z workerem/relayerem i indexerem, migracje V1–V12,
+certyfikat stacji 0..4 / stageMask 31):
+
+- `demo-full-supply-chain.sh` — **PASS**: 6 partii `B-2026-0001..0006`;
+  `SCREWS`/`CELLS`/`FRAME`/`MOTOR` → etapy 0..3 + dostawa; `BATTERY` (`B-2026-0005`,
+  komponenty `SCREWS`+`CELLS`) z transferem międzyfabrycznym `IN_TRANSIT` (etap 1)
+  i EU Battery Passport LMT; `EBIKE` (`B-2026-0006`, komponenty `BATTERY`+`FRAME`+
+  `MOTOR` + dopięte `SCREWS`) z 4 przystankami `Shenzhen → Rotterdam → Poznań →
+  Warszawa` (`lat`/`lng`). Genealogia: `/components` e-bike'a = `BATTERY`,`FRAME`,
+  `MOTOR`,`SCREWS`; `/used-in` baterii = `EBIKE`.
+- `demo-recall-and-tamper.sh` — **PASS**: recall na `B-2026-0002` → `CONFIRMED`;
+  `/impact` ogniw = `B-2026-0005` (depth 1) + `B-2026-0006` (depth 2); `/recall-status`
+  e-bike'a `anyComponentRecalled=true`, `recalledComponents=[B-2026-0002]`.
+- `demo-tamper.sh --batch-number B-2026-0006 --stage 4` — **PASS**: hash on-chain
+  `0x22aab8d9…` vs hash podmienionego raportu dostawy `0x4c019e56…` (bramka tamper
+  serwuje podmieniony raport) → `HASH MISMATCH`.
+
+**Domknięcie punktów 1–16 („Odbiór pełnej ścieżki”) — stan tygodnia 8:**
+
+| # | Zakres | Status |
+|---|---|---|
+| 1 | wdrożenie kontraktu, role, partia `B-RRRR-NNNN` | PASS (harness + `demo-full-supply-chain.sh`) |
+| 2–4 | raport etapu `202` + `commandId`, potwierdzenie, hash z CID | PASS (W3-11, W4-11, powtórzone na żywo w tygodniu 8) |
+| 5 | identyczne żądanie → ten sam `commandId`, jeden event | PASS (`run-concurrency.sh`, W7) |
+| 6 | inna treść przy aktywnym poleceniu → `409 STAGE_ALREADY_PENDING` | PASS (W3, W7) |
+| 7 | kolejność etapów, `qaPassed=false` → `REJECTED` bez zmiany partii | PASS (W2–W3) |
+| 8 | dwa klucze QA (stacja + operator), brak/wygasły/ten sam adres | PASS (W6; w tygodniu 8 dla wszystkich 6 partii) |
+| 9 | restart workera bez utraty polecenia | PASS (`run-resilience.sh`, W7) |
+| 10 | timeout po wysłaniu → te same bajty | PASS (W7) |
+| 11 | dwie stacje równolegle, brak kolizji nonce | PASS (`run-concurrency.sh`, W7) |
+| 12 | reorg nie zostawia usuniętego zdarzenia jako potwierdzonego | PASS (Adam, W7) |
+| 13 | zły JSON pod odczyt raportu → błąd integralności | PASS (Live Tamper, W7/W8) |
+| 14 | certyfikat i rejestr (wystawca, wygaśnięcie, `revokeStation`, `stageMask`) | PASS (W7); w tygodniu 8 rozszerzone o `stageMask` 31 |
+| 15 | wznowienie po wygaśnięciu deadline (reguła zastępowania) | PASS (W6) |
+| 16 | panel na telefonie/tablecie przez HTTPS | **OTWARTE** — wymaga przeglądarki/urządzenia (W8-12, z Kubą) |
+
+**Odbiór w przeglądarce (W8-12):** GUI paszportu (karty EU DPP/LMT, mapa trasy SVG,
+rekurencyjna genealogia z breadcrumbs, „Użyta w partiach”, baner Instant Recall)
+jest w `main` (frontend Kuby); pełny odbiór wizualny z urządzeniem do potwierdzenia
+wspólnie z Kubą — patrz `docs/planning/weekly/week8/week8-summary.md`.
+
+`--dry-run` i tryb accept-only **nie są** dowodem E2E; dowodem jest `nextStage`/
+`completed`/`recalled` z publicznej projekcji po potwierdzonym etapie (a dla tamper:
+wynik weryfikacji hasha w paszporcie).
+
 ## Dodatkowe jednorazowe demo kontraktu Amoy (T029, tydzień 9)
 
 To osobny pokaz, nie warunek lokalnego odbioru powyżej ani test w CI.

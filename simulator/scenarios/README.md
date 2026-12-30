@@ -127,7 +127,36 @@ Skrypty `scripts/run-concurrency.sh` (dwie stacje równolegle + 10x retry) i
 `scripts/run-resilience.sh` (awaria Kubo/RPC + restart backendu) opisuje
 `scripts/README.md`. Podmianę raportu pokazuje `scripts/demo-tamper.sh`.
 
+## Pełny łańcuch dostaw (tydzień 8, DEC-18)
+
+`ebike-full-genealogy-delivery.yaml` to **scenariusz łańcucha** (osobny model
+`SupplyChainScenario` w `scenario.py`, nie pojedyncza partia): drzewo 6 partii od
+śrubki do sklepu. Uruchamia go `--supply-chain-scenario` (nie `--scenario`).
+
+Format (nowe pola, poza starym `Scenario`):
+
+- `batches:` lista partii w kolejności topologicznej (komponent przed produktem),
+  każda z `key` (symboliczna referencja, np. `SCREWS`), `productType`, `dppMetadata`,
+  `components` (komponenty początkowe), `link` (dopięte przyrostowo) i `steps`.
+- Krok `SupplyChainStep` to etap produkcji (`stageId` 0..3, opcjonalne `approve` na
+  etapie 2) albo checkpoint transportu (`checkpoint:` z `profileDeliveryV1`):
+  `stageId: 4` + `delivered: false` to przystanek `IN_TRANSIT`, `delivered: true`
+  kończy partię; `stageId` 0..3 + `delivered: false` to transfer międzyfabryczny.
+- `recall:` (opcjonalnie) ogłasza akcję serwisową po krokach partii.
+
+Numery partii nadaje backend (`B-2026-0001..0006`); scenariusz wiąże je z `key`
+po odpowiedzi `POST /batches`. Skrypt: `scripts/demo-full-supply-chain.sh`.
+Scenariusz zakłada certyfikat stacji z etapami **0..4** (stageMask 31).
+
+```bash
+# podgląd planu bez sieci
+python -m supply_chain_simulator --supply-chain-scenario \
+  scenarios/ebike-full-genealogy-delivery.yaml --dry-run \
+  --station-key ... --certificate ... --verifying-contract 0x... --qa-key ...
+```
+
 ## Wynik W4-11 (2026-11-24)
+
 
 Sprawdzone na realnym stosie (Anvil 31337, Kubo, PostgreSQL) przez `run-vertical.sh`
 oraz `cast`:

@@ -146,3 +146,37 @@ dodatkowo `RETRY_COUNT`; `demo-tamper.sh` `KUBO_API_URL`, `KUBO_GATEWAY_URL`,
 `TAMPER_PORT`, `FRONTEND_URL`. Klucz i certyfikat stacji zostają poza repozytorium;
 skrypty nie wypisują kluczy.
 
+## Pełny łańcuch i Instant Recall (tydzień 8, W8-10/W8-11)
+
+- `demo-full-supply-chain.sh` — **cały łańcuch od śrubki do sklepu jedną komendą,
+  bez flag**: stos (Postgres/Anvil/Kubo), kontrakt i role, backend z workerem i
+  indexerem, stacja ST-001 z certyfikatem wszystkich etapów (0..4, stageMask 31),
+  klucz operatora (Anvil #3) i QA (Anvil #2), a potem drzewo 6 partii
+  (`SCREWS`/`CELLS`/`FRAME`/`MOTOR` → `BATTERY` z LMT i transferem `CN → PL` →
+  `EBIKE` z ESPR, dopiętymi śrubkami i 4 przystankami dostawy). Na końcu pokazuje
+  genealogię (`/components`, `/used-in`). Wystarczy
+  `simulator/scripts/demo-full-supply-chain.sh`. Wymaga Dockera, JDK 21, venv
+  symulatora i raz `cp infrastructure/local/.env.example infrastructure/local/.env`.
+  ```bash
+  simulator/scripts/demo-full-supply-chain.sh
+  ```
+- `demo-recall-and-tamper.sh` — **Instant Recall + Live Tamper**: ogłasza akcję
+  serwisową (`RECALLED`) na ogniwach `B-2026-0002`, weryfikuje propagację
+  `Ogniwa → Bateria → E-Bike` przez `/impact` i `/recall-status`, a na końcu
+  wypisuje instrukcję pokazu Live Tamper (`HASH MISMATCH`). Zakłada, że stos i
+  drzewo partii już istnieją (np. po `demo-full-supply-chain.sh`).
+  ```bash
+  simulator/scripts/demo-recall-and-tamper.sh [--dry-run]
+  CELLS_NUMBER=B-2026-0002 EBIKE_NUMBER=B-2026-0006 simulator/scripts/demo-recall-and-tamper.sh
+  ```
+  Recall w całości robi CLI (`--recall-batch`): przypina dokument powodu w Kubo
+  (`KUBO_API_URL`), liczy `reasonHash = keccak256(JCS(dokument))`, loguje operatora
+  (SIWE) i wysyła `POST .../recall`, czekając na potwierdzenie.
+
+Zmienne: `BACKEND_URL`, `KUBO_API_URL`, `CELLS_NUMBER`, `EBIKE_NUMBER`,
+`BATTERY_NUMBER`, `RECALL_REASON`, `WAIT_ATTEMPTS`, `WAIT_INTERVAL`; klucze
+operatora (`OPERATOR_PRIVATE_KEY`) i stacji/QA ustawiają się same (publiczne klucze
+Anvila, wyłącznie lokalnie). `demo-tamper.sh` obsługuje teraz także raporty dostawy
+(podmienia pole liczbowe `lat`/`lng`, tekstowe albo bool).
+
+
