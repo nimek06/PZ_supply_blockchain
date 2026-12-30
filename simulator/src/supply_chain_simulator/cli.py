@@ -173,6 +173,37 @@ def build_parser() -> argparse.ArgumentParser:
         "--scenario", metavar="PATH", help="scenariusz YAML do uruchomienia (tryb run)"
     )
     parser.add_argument(
+        "--supply-chain-scenario",
+        metavar="PATH",
+        help="scenariusz łańcucha (drzewo partii, DEC-18) do uruchomienia",
+    )
+    parser.add_argument(
+        "--operator-key",
+        metavar="PATH",
+        help="plik klucza operatora (OPERATOR_ROLE) do tworzenia partii i recallu",
+    )
+    parser.add_argument(
+        "--operator-key-env",
+        metavar="NAME",
+        help="zmienna środowiskowa, której wartość to ścieżka do pliku klucza operatora",
+    )
+    parser.add_argument(
+        "--recall-batch",
+        metavar="B-RRRR-NNNN",
+        help="tryb recall: ogłoś akcję serwisową dla partii o tym numerze i zakończ",
+    )
+    parser.add_argument(
+        "--recall-reason",
+        metavar="TEXT",
+        help="tryb recall: treść uzasadnienia akcji serwisowej (dokument w IPFS)",
+    )
+    parser.add_argument(
+        "--kubo-url",
+        default="http://127.0.0.1:5001",
+        metavar="URL",
+        help="adres API Kubo do przypięcia dokumentu powodu (tryb recall)",
+    )
+    parser.add_argument(
         "--backend-url", metavar="URL", help="adres backendu, np. http://127.0.0.1:8080"
     )
     parser.add_argument(
@@ -380,6 +411,24 @@ def _resolve_qa_key_path(args: argparse.Namespace) -> str | None:
     if args.qa_key_env:
         return os.environ.get(args.qa_key_env, "").strip() or None
     return None
+
+
+def _resolve_operator_key_path(args: argparse.Namespace) -> str | None:
+    """Ścieżka pliku klucza operatora: `--operator-key` albo `--operator-key-env`."""
+    if args.operator_key:
+        return args.operator_key
+    if args.operator_key_env:
+        return os.environ.get(args.operator_key_env, "").strip() or None
+    return None
+
+
+def _supply_chain_uses_approval(scenario: object) -> bool:
+    """Czy którykolwiek krok scenariusza łańcucha używa bramki QA (`approve`)?"""
+    for batch in scenario.batches:
+        for step in batch.steps:
+            if step.approve:
+                return True
+    return False
 
 
 def _scenario_uses_approval(scenario: object) -> tuple[bool, bool]:
@@ -603,6 +652,274 @@ def _run_mode(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _await_operator_terminal(api: object, command_id: str, args: argparse.Namespace) -> object:
+    """Czeka, aż polecenie operatora będzie terminalne (`CONFIRMED`/`FAILED`)."""
+    for _ in range(args.wait_attempts):
+        status = api.get_command(command_id)
+        if status.is_terminal():
+            return status
+        time.sleep(args.wait_interval)
+    raise ValueError(f"polecenie {command_id} nie zakończyło się w limicie prób")
+
+
+def _await_impact(api: object, batch_id: str, args: argparse.Namespace) -> object:
+    """Czeka, aż `/impact` pokaże dotknięte partie nadrzędne (propagację recallu)."""
+    impact = api.get_batch_impact(batch_id)
+    for _ in range(args.wait_attempts):
+        if impact.impactedBatches:
+            return impact
+        time.sleep(args.wait_interval)
+        impact = api.get_batch_impact(batch_id)
+    return impact
+
+
+def _recall_mode(args: argparse.Namespace) -> int:
+    """Tryb recall: ogłasza akcję serwisową (Instant Recall) dla partii.
+
+    Przypina dokument powodu w Kubo, liczy `reasonHash = keccak256(JCS(dokument))`,
+    loguje operatora (SIWE), wysyła `POST /api/v1/batches/{batchId}/recall`, czeka
+    na potwierdzenie, a potem pokazuje propagację (`GET .../impact`).
+    """
+    from pathlib import Path
+
+    from supply_chain_simulator.approval import login_operator
+    from supply_chain_simulator.canonical import canonical_bytes, keccak256_hex, keccak256_text
+    from supply_chain_simulator.client import ApiError, SimulatorApiClient
+    from supply_chain_simulator.identity import IdentityError, load_operator_key
+    from supply_chain_simulator.ipfs import IpfsError, pin_bytes
+
+    operator_path = _resolve_operator_key_path(args)
+    required = [
+        ("--backend-url", args.backend_url),
+        ("--operator-key/--operator-key-env", operator_path),
+    ]
+    missing = [name for name, value in required if not value]
+    if missing:
+        print(
+            "error: tryb --recall-batch wymaga argumentów: " + ", ".join(missing),
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
+    if not Path(operator_path).is_file():
+        print(f"error: brak pliku klucza operatora: {operator_path}", file=sys.stderr)
+        return EXIT_FAILURE
+
+    batch_number = args.recall_batch
+    reason = {
+        "recallSchemaVersion": 1,
+        "standard": "EU-ESPR-2024-1781-RECALL-DEMO",
+        "batchNumber": batch_number,
+        "reason": args.recall_reason or "Wadliwa partia komponentu (demo) - akcja serwisowa.",
+    }
+    canonical = canonical_bytes(reason)
+    reason_hash = keccak256_hex(canonical)
+    try:
+        reason_cid = pin_bytes(args.kubo_url, canonical, timeout=args.timeout)
+    except IpfsError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_FAILURE
+
+    batch_id = keccak256_text(batch_number)
+    print(f"partia {batch_number} -> batchId {batch_id}")
+    print(f"reasonHash {reason_hash}, reasonCid {reason_cid}")
+
+    try:
+        operator_key = load_operator_key(Path(operator_path))
+        with SimulatorApiClient(args.backend_url, timeout=args.timeout) as login_client:
+            token = login_operator(login_client, operator_key)
+        api = SimulatorApiClient(args.backend_url, token=token, timeout=args.timeout)
+    except (IdentityError, ApiError) as exc:
+        print(f"error: logowanie operatora nie powiodło się: {exc}", file=sys.stderr)
+        return EXIT_FAILURE
+
+    try:
+        accepted = api.recall_batch(
+            batch_id,
+            reason_hash=reason_hash,
+            reason_cid=reason_cid,
+            idempotency_key=f"recall-{batch_number}-{int(time.time())}",
+        )
+        status = _await_operator_terminal(api, accepted.commandId, args)
+        if status.status != "CONFIRMED":
+            print(
+                f"error: recall zakończony jako {status.status} "
+                f"(failureCode={status.failureCode})",
+                file=sys.stderr,
+            )
+            return EXIT_FAILURE
+        impact = _await_impact(api, batch_id, args)
+    except (ApiError, ValueError) as exc:
+        print(f"error: recall nie powiódł się: {exc}", file=sys.stderr)
+        return EXIT_FAILURE
+    finally:
+        api.close()
+
+    print(f"recall CONFIRMED (command {status.commandId})")
+    print(f"impact source: {impact.sourceBatchNumber} ({impact.sourceProductType})")
+    for entry in impact.impactedBatches:
+        print(
+            f"  depth {entry.depth}: {entry.batchNumber} ({entry.productType}) "
+            f"recalled={entry.recalled}"
+        )
+    return EXIT_OK
+
+
+def _supply_chain_mode(args: argparse.Namespace) -> int:
+    """Uruchamia scenariusz łańcucha (drzewo partii, DEC-18)."""
+    from pathlib import Path
+
+    from supply_chain_simulator.approval import login_operator
+    from supply_chain_simulator.client import ApiError, SimulatorApiClient
+    from supply_chain_simulator.config import ConfigError, SimulatorConfig
+    from supply_chain_simulator.identity import (
+        IdentityError,
+        assert_station_ready,
+        load_certificate,
+        load_operator_key,
+        load_station_key,
+    )
+    from supply_chain_simulator.runner import RunnerError, domain_for
+    from supply_chain_simulator.scenario import ScenarioError, load_supply_chain_scenario
+    from supply_chain_simulator.supply_chain import SupplyChainRunner
+
+    operator_path = _resolve_operator_key_path(args)
+    required = [
+        ("--station-key", args.station_key),
+        ("--certificate", args.certificate),
+        ("--verifying-contract", args.verifying_contract),
+    ]
+    if not args.dry_run:
+        required += [
+            ("--backend-url", args.backend_url),
+            ("--rpc-url", args.rpc_url),
+            ("--operator-key/--operator-key-env", operator_path),
+        ]
+    missing = [name for name, value in required if not value]
+    if missing:
+        print(
+            "error: tryb --supply-chain-scenario wymaga argumentów: " + ", ".join(missing),
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
+
+    try:
+        scenario = load_supply_chain_scenario(args.supply_chain_scenario)
+        station_key = load_station_key(Path(args.station_key))
+        certificate = load_certificate(Path(args.certificate))
+        assert_station_ready(certificate, station_key)
+    except (ScenarioError, IdentityError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_FAILURE
+
+    uses_approval = _supply_chain_uses_approval(scenario)
+    qa_primary_path = _resolve_qa_key_path(args)
+    if uses_approval and not qa_primary_path:
+        print(
+            "error: scenariusz łańcucha używa bramki QA - podaj --qa-key albo --qa-key-env",
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
+    for label, path in (("--qa-key", qa_primary_path), ("--operator-key", operator_path)):
+        if path and not Path(path).is_file():
+            print(f"error: brak pliku klucza ({label}): {path}", file=sys.stderr)
+            return EXIT_FAILURE
+
+    if args.dry_run:
+        print(f"[dry-run] scenariusz łańcucha {scenario.name}: {len(scenario.batches)} partii")
+        print(f"  stacja {scenario.station.reference}: {station_key.address} (klucz i certyfikat OK)")
+        print(f"  chainId {args.chain_id}, verifyingContract {args.verifying_contract}")
+        for batch in scenario.batches:
+            refs = ", ".join([*batch.components, *batch.link]) or "-"
+            recall = "tak" if batch.recall else "nie"
+            print(
+                f"  [{batch.key}] {batch.productType} (komponenty: {refs}), "
+                f"kroki: {len(batch.steps)}, recall: {recall}"
+            )
+            for step in batch.steps:
+                if step.checkpoint is not None:
+                    kind = (
+                        f"checkpoint {step.checkpoint.checkpointType} "
+                        f"delivered={step.checkpoint.delivered}"
+                    )
+                else:
+                    kind = "etap" + (" +approve" if step.approve else "")
+                print(f"      stage {step.stageId}: {kind}")
+        return EXIT_OK
+
+
+    try:
+        config = SimulatorConfig(
+            backend_url=args.backend_url,
+            rpc_url=args.rpc_url,
+            chain_id=args.chain_id,
+            verifying_contract=args.verifying_contract,
+            station_key_path=Path(args.station_key),
+            certificate_path=Path(args.certificate),
+            seed=args.seed if args.seed is not None else scenario.seed,
+            timeout=args.timeout,
+            token=None,
+        )
+    except ConfigError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_FAILURE
+
+    api = SimulatorApiClient(config.backend_url, timeout=config.timeout)
+    operator_client: SimulatorApiClient | None = None
+    qa_clients: list[SimulatorApiClient] = []
+    approvers: dict[str, object] = {}
+    try:
+        operator_key = load_operator_key(Path(operator_path))
+        with SimulatorApiClient(config.backend_url, timeout=config.timeout) as login_client:
+            operator_token = login_operator(login_client, operator_key)
+        operator_client = SimulatorApiClient(
+            config.backend_url, token=operator_token, timeout=config.timeout
+        )
+        print(f"  operator: {operator_key.address} (zalogowany)", file=sys.stderr)
+        if uses_approval:
+            domain = domain_for(config.chain_id, config.verifying_contract)
+            primary, primary_client = _build_qa_operator(
+                config.backend_url, config.timeout, qa_primary_path, domain
+            )
+            approvers["primary"] = primary
+            qa_clients.append(primary_client)
+            print(f"  operator QA primary: {primary.address} (zalogowany)", file=sys.stderr)
+        result = SupplyChainRunner(
+            config=config,
+            scenario=scenario,
+            station_key=station_key,
+            certificate=certificate,
+            api=api,
+            operator=operator_client,
+            approvers=approvers,
+            poll_attempts=args.wait_attempts,
+            poll_interval=args.wait_interval,
+        ).run()
+    except (RunnerError, ApiError, IdentityError) as exc:
+        print(f"error: przebieg nie powiódł się: {exc}", file=sys.stderr)
+        return EXIT_FAILURE
+    finally:
+        api.close()
+        if operator_client is not None:
+            operator_client.close()
+        for client in qa_clients:
+            client.close()
+
+    print(f"scenariusz łańcucha {result.scenario}: {len(result.batches)} partii")
+    for batch in result.batches:
+        print(
+            f"  [{batch.key}] {batch.product_type} {batch.batch_number} "
+            f"(batchId {batch.batch_id}), komponenty: {batch.component_count}, "
+            f"recall: {batch.recalled}"
+        )
+        for step in batch.steps:
+            extra = step.checkpoint_type or ""
+            print(
+                f"      stage {step.stage_id} [{step.kind} {extra}] "
+                f"nextStage={step.next_stage} completed={step.completed}"
+            )
+    return EXIT_OK
+
+
 def _approve_mode(args: argparse.Namespace) -> int:
     """Tryb approve: operator QA zatwierdza kandydata o podanym `commandId`.
 
@@ -798,6 +1115,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.approve_candidate is not None:
         return _approve_mode(args)
+    if args.recall_batch is not None:
+        return _recall_mode(args)
+    if args.supply_chain_scenario is not None:
+        return _supply_chain_mode(args)
     if args.scenario is not None:
         return _run_mode(args)
     if args.station_key_out is not None:

@@ -122,16 +122,24 @@ class Report(StrictModel):
 
 
 class DeliveryReport(StrictModel):
-    """Raport dostawy (etap 4, DEC-18) - profil `profileDeliveryV1`.
+    """Raport dostawy / checkpointu transportu (profil `profileDeliveryV1`, DEC-18).
 
     Ta sama obwiednia co `Report`, ale pomiary są mieszane (tekst/bool/liczby, np.
     `checkpointType`, `lat`/`lng`), więc nie mieszczą się w `Report.measurements`
-    (tylko całkowite). `stageId` to zawsze 4.
+    (tylko całkowite). `stageId` 0..4:
+
+    - `4` - przystanek trasy dostawy (etap `DELIVERY`): `delivered=false` to
+      checkpoint `IN_TRANSIT` (partia pozostaje otwarta), `delivered=true` kończy
+      partię (`StageCompleted`, `completed=true`);
+    - `0..3` - transfer międzyfabryczny `IN_TRANSIT` w trakcie produkcji; profil
+      wymaga wtedy `delivered=false`, a `stageId` wskazuje **najbliższy** etap
+      (kontrakt `recordTransitCheckpoint` nie sprawdza kolejności i nie przesuwa
+      `nextStage`).
     """
 
     schemaVersion: Literal[1]
     batchId: Hex32
-    stageId: Literal[4]
+    stageId: StageId
     stationAddress: str
     timestamp: SafeInt
     measurements: dict[str, MeasurementValue]

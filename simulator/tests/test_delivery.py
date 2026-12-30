@@ -152,12 +152,14 @@ def test_transit_checkpoint_has_delivered_false(schema_validator) -> None:
     schema_validator.validate(report.model_dump(mode="json"))
 
 
-def test_delivery_report_rejects_wrong_stage_and_bad_key() -> None:
+def test_delivery_report_rejects_out_of_range_stage_and_bad_key() -> None:
+    # stageId 0..4 jest dozwolone (transfer międzyfabryczny używa 0..3, dostawa 4),
+    # więc odrzucamy wartość poza zakresem, a nie sam etap 3.
     with pytest.raises(ValidationError):
         DeliveryReport(
             schemaVersion=1,
             batchId=BATCH_ID,
-            stageId=3,
+            stageId=5,
             stationAddress=STATION,
             timestamp=1_800_000_000,
             measurements={"checkpointType": "SHOP_DELIVERY"},
@@ -173,3 +175,22 @@ def test_delivery_report_rejects_wrong_stage_and_bad_key() -> None:
             measurements={"bad_key": 1},
             qaPassed=True,
         )
+
+
+def test_transit_checkpoint_on_production_stage_is_allowed() -> None:
+    # Transfer międzyfabryczny: etap produkcji (0..3), delivered=false.
+    report = generate_delivery_report(
+        batch_id=BATCH_ID,
+        station_address=STATION,
+        timestamp=1_800_000_000,
+        stage_id=1,
+        checkpoint_type="INTER_FACTORY_TRANSFER",
+        location="Shenzhen -> Wroclaw",
+        country_code="CN",
+        carrier="DHL",
+        shipment_ref="CN-2026-88",
+        delivered=False,
+    )
+    assert report.stageId == 1
+    assert report.measurements["delivered"] is False
+    assert report_hash(report).startswith("0x")

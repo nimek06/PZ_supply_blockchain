@@ -176,6 +176,30 @@ podpis zostaje w audycie. `--dry-run` wypisuje plan (krok `approve`, `completed`
 bez sieci. Odbiór w przeglądarce z portfelem QA i pełny ranking paszportu to
 `docs/planning/weekly/week6/week6-plan.md` (W6-12).
 
+### Pełny łańcuch dostaw i Instant Recall (tydzień 8)
+
+Pełna prezentacja od śrubki do sklepu (DEC-18) to jedna komenda - stawia stos,
+kontrakt, backend (worker+indexer), stację z certyfikatem etapów 0..4 (stageMask 31),
+klucze operatora i QA, a potem drzewo 6 partii i genealogię:
+
+```bash
+simulator/scripts/demo-full-supply-chain.sh          # SCREWS/CELLS/FRAME/MOTOR -> BATTERY -> EBIKE
+```
+
+Instant Recall (akcja serwisowa na ogniwach) + instrukcja Live Tamper, na już
+działającym stosie i drzewie partii:
+
+```bash
+simulator/scripts/demo-recall-and-tamper.sh          # recall B-2026-0002 -> /impact Bateria+E-Bike
+```
+
+Plan bez sieci: `python -m supply_chain_simulator --supply-chain-scenario
+scenarios/ebike-full-genealogy-delivery.yaml --dry-run --station-key ... --certificate ...
+--verifying-contract 0x... --qa-key ...` (oraz `demo-recall-and-tamper.sh --dry-run`).
+Recall pojedynczej partii bez skryptu: `--recall-batch B-2026-0002 --operator-key ...
+--backend-url ... --kubo-url ...`. Szczegóły i wyniki: `docs/guides/testing.md`
+(sekcja tygodnia 8) oraz `docs/planning/weekly/week8/week8-summary.md`.
+
 ## Komendy po inicjalizacji
 
 Uruchamiaj każdą grupę z katalogu jej modułu. Skrypty npm i entry point Python

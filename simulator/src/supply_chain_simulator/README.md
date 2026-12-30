@@ -103,3 +103,29 @@ DEC-18 (tydzień 7, W7-11): modele/generatory/walidator pod schemat z `W7-06`.
 `dppMetadata`, a nowe `link_components` i `recall_batch` obsługują DEC-18 (`202` +
 `Idempotency-Key`). `vector.py` + CLI `--export-dec18-fixtures` generują fixture'y
 `station-certificate-all-stages.json` (stageMask 31) i `report-delivery-stage4.json`.
+
+Pełny łańcuch dostaw (tydzień 8, W8-10/W8-11): nowe moduły i tryby CLI.
+
+- `scenario.py` — dodatkowo model **`SupplyChainScenario`** (drzewo partii) z loaderem
+  `load_supply_chain_scenario`: partie (`key`, `productType`, `components`, `link`,
+  `dppMetadata`, `steps`, `recall`) w kolejności topologicznej; krok to etap produkcji
+  albo checkpoint transportu (`CheckpointSpec`). Stary `Scenario`/`Runner` bez zmian.
+- `supply_chain.py` — **`SupplyChainRunner`**: tworzy partie (operator), dopina
+  komponenty, zgłasza etapy (z bramką QA) i checkpointy (`IN_TRANSIT`/`DELIVERY`),
+  opcjonalnie ogłasza recall; wiąże symboliczny `key` partii z numerem i `batchId`
+  po `POST /batches`. Ponawia approval przy przejściowym `409 NOT_WAITING_FOR_QA`.
+- `ipfs.py` — `pin_bytes`: przypina dokument powodu w Kubo (`POST /api/v0/add`),
+  zwraca CID (używane przez tryb recall).
+- `client.py` — odczyty DEC-18: `get_batch_components`, `get_batch_used_in`,
+  `get_recall_status`, `get_batch_impact`, `get_batch_history`; `StageSubmission`
+  przyjmuje też `DeliveryReport`.
+- `models.py` — `DeliveryReport.stageId` 0..4 (transfer międzyfabryczny to etap
+  0..3 z `delivered=false`; dostawa to etap 4). `telemetry.generate_delivery_report`
+  ma parametr `stage_id`.
+- CLI: `--supply-chain-scenario PATH` (drzewo partii, `--operator-key`, `--qa-key`,
+  `--dry-run` wypisuje plan) oraz `--recall-batch B-RRRR-NNNN`
+  (`--recall-reason`, `--kubo-url`) ogłaszające akcję serwisową i pokazujące
+  propagację przez `/impact`.
+
+Skrypty `scripts/demo-full-supply-chain.sh` i `scripts/demo-recall-and-tamper.sh`
+opisuje `scripts/README.md`.

@@ -24,6 +24,7 @@ import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import Annotated, Literal, TypeVar
+from urllib.parse import urlencode
 
 import httpx
 from pydantic import (
@@ -39,6 +40,7 @@ from supply_chain_simulator import __version__
 from supply_chain_simulator.canonical import report_hash
 from supply_chain_simulator.models import (
     HEX_32_PATTERN,
+    DeliveryReport,
     Report,
     SafeInt,
     Signature65,
@@ -70,6 +72,10 @@ QA_CANDIDATE_PATH = "/api/v1/qa/candidates/{command_id}"
 QA_APPROVAL_PATH = "/api/v1/qa/candidates/{command_id}/approval"
 COMPONENTS_PATH = "/api/v1/batches/{batch_id}/components"
 RECALL_PATH = "/api/v1/batches/{batch_id}/recall"
+USED_IN_PATH = "/api/v1/batches/{batch_id}/used-in"
+RECALL_STATUS_PATH = "/api/v1/batches/{batch_id}/recall-status"
+IMPACT_PATH = "/api/v1/batches/{batch_id}/impact"
+HISTORY_PATH = "/api/v1/batches/{batch_id}/history"
 ADDRESS_PATTERN = r"^0x[0-9a-fA-F]{40}$"
 #: `productType` z DEC-18 (`^[A-Z0-9_-]{2,32}$`).
 PRODUCT_TYPE_PATTERN = r"^[A-Z0-9_-]{2,32}$"
@@ -268,10 +274,12 @@ class StageSubmission(StrictModel):
 
     Ścisła, bez nieznanych pól i bez niejawnych konwersji - wysyłamy dokładnie
     to, co zostało podpisane. Model buduj przez `build_stage_submission`, żeby
-    `reportHash`, `deadline` i `signature` pochodziły z jednego podpisu.
+    `reportHash`, `deadline` i `signature` pochodziły z jednego podpisu. Raport to
+    produkcja (`Report`, etapy 0..3) albo dostawa/checkpoint transportu
+    (`DeliveryReport`, profil `profileDeliveryV1`, DEC-18).
     """
 
-    report: Report
+    report: Report | DeliveryReport
     stationCertificateId: Hex32
     reportHash: Hex32
     deadline: SafeInt
@@ -312,8 +320,121 @@ class RecallRequest(StrictModel):
     reasonCid: Annotated[str, StringConstraints(min_length=1, max_length=128)]
 
 
+class GenealogyItem(ResponseModel):
+    """Wpis listy komponentów albo „użyta w partiach” (DEC-18).
+
+    Wspólny kształt `BatchComponentPageResponse.Item` dla `GET .../components`
+    i `GET .../used-in`.
+    """
+
+    batchId: str | None = None
+    batchNumber: str | None = None
+    productType: str | None = None
+    completed: bool | None = None
+    recalled: bool | None = None
+    txHash: str | None = None
+    blockNumber: SafeInt | None = None
+    blockTimestamp: SafeInt | None = None
+
+
+class GenealogyPage(ResponseModel):
+    """`200 ComponentPage`: strona genealogii (komponenty albo partie nadrzędne)."""
+
+    items: list[GenealogyItem] = Field(default_factory=list)
+    nextCursor: str | None = None
+    projection: BatchProjection | None = None
+
+
+class RecalledComponent(ResponseModel):
+    """Pojedynczy komponent dotknięty akcją serwisową (`recalledComponents`, DEC-18)."""
+
+    depth: int | None = None
+    batchId: str | None = None
+    batchNumber: str | None = None
+    productType: str | None = None
+    recallReasonHash: str | None = None
+    recallReasonCid: str | None = None
+    recallBlockNumber: SafeInt | None = None
+    recallBlockTimestamp: SafeInt | None = None
+    recallTxHash: str | None = None
+
+
+class RecallStatus(ResponseModel):
+    """`200 RecallStatus`: status wycofania partii, bezpośredni i przez komponenty."""
+
+    batchId: str | None = None
+    batchNumber: str | None = None
+    directlyRecalled: bool | None = None
+    anyComponentRecalled: bool | None = None
+    recallReasonHash: str | None = None
+    recallReasonCid: str | None = None
+    recallBlockNumber: SafeInt | None = None
+    recallBlockTimestamp: SafeInt | None = None
+    recallTxHash: str | None = None
+    recalledComponents: list[RecalledComponent] = Field(default_factory=list)
+    projection: BatchProjection | None = None
+
+
+class ImpactedBatch(ResponseModel):
+    """Partia nadrzędna dotknięta wycofaniem komponentu (`impactedBatches`, DEC-18)."""
+
+    depth: int | None = None
+    batchId: str | None = None
+    batchNumber: str | None = None
+    productType: str | None = None
+    completed: bool | None = None
+    recalled: bool | None = None
+    lastStageId: SafeInt | None = None
+    lastStageCode: str | None = None
+    lastOutcome: str | None = None
+    lastCid: str | None = None
+    lastBlockTimestamp: SafeInt | None = None
+
+
+class RecallImpact(ResponseModel):
+    """`200 RecallImpact`: propagacja akcji serwisowej w górę drzewa komponentów."""
+
+    sourceBatchId: str | None = None
+    sourceBatchNumber: str | None = None
+    sourceProductType: str | None = None
+    sourceRecalled: bool | None = None
+    impactedBatches: list[ImpactedBatch] = Field(default_factory=list)
+    projection: BatchProjection | None = None
+
+
+class HistoryEntry(ResponseModel):
+    """Wpis `GET /api/v1/batches/{batchId}/history` (publiczny).
+
+    `outcome` to `COMPLETED`, `REJECTED` albo `IN_TRANSIT` (checkpoint transportu,
+    DEC-18). `reportHash` i `cid` pozwalają powiązać wpis z raportem IPFS.
+    """
+
+    stageId: int
+    stageCode: str | None = None
+    outcome: str | None = None
+    reportHash: str | None = None
+    cid: str | None = None
+    station: str | None = None
+    qaOperator: str | None = None
+    txHash: str | None = None
+    blockNumber: SafeInt | None = None
+    blockTimestamp: SafeInt | None = None
+    txIndex: SafeInt | None = None
+    logIndex: SafeInt | None = None
+    confirmations: SafeInt | None = None
+    confirmed: bool | None = None
+
+
+class HistoryPage(ResponseModel):
+    """`200 HistoryPage`: strona historii potwierdzonych etapów partii."""
+
+    items: list[HistoryEntry] = Field(default_factory=list)
+    nextCursor: str | None = None
+    projection: BatchProjection | None = None
+
+
 def build_stage_submission(
-    report: Report,
+    report: Report | DeliveryReport,
     certificate: StationCertificate,
     *,
     deadline: int,
@@ -646,6 +767,123 @@ class SimulatorApiClient:
             expected_status=HTTP_OK,
         )
         return self._parse(response, BatchResponse, "200 BatchResponse")
+
+    def get_batch_components(
+        self,
+        batch_id: str,
+        *,
+        product_type: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+    ) -> GenealogyPage:
+        """Strona komponentów partii (`GET .../components`, publiczna, DEC-18).
+
+        Relacja wiele-do-wielu; opcjonalny filtr `productType` i paginacja
+        (`limit`/`cursor`). Zwraca stronę `GenealogyPage`.
+        """
+        return self._genealogy_page(
+            COMPONENTS_PATH, batch_id, product_type=product_type, limit=limit, cursor=cursor
+        )
+
+    def get_batch_used_in(
+        self,
+        batch_id: str,
+        *,
+        product_type: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+    ) -> GenealogyPage:
+        """Strona partii nadrzędnych (`GET .../used-in`, publiczna, DEC-18).
+
+        Genealogia odwrotna: `batch_id` to identyfikator komponentu, a wynik to
+        partie, w których go użyto.
+        """
+        return self._genealogy_page(
+            USED_IN_PATH, batch_id, product_type=product_type, limit=limit, cursor=cursor
+        )
+
+    def get_recall_status(self, batch_id: str) -> RecallStatus:
+        """Status wycofania partii (`GET .../recall-status`, publiczna, DEC-18).
+
+        `directlyRecalled` mówi o bezpośrednim wycofaniu, `anyComponentRecalled`
+        o wycofaniu dowolnego komponentu podrzędnego.
+        """
+        text = self._require_public_batch_id(batch_id)
+        response = self._request(
+            "GET", RECALL_STATUS_PATH.format(batch_id=text), expected_status=HTTP_OK
+        )
+        return self._parse(response, RecallStatus, "200 RecallStatus")
+
+    def get_batch_impact(self, batch_id: str) -> RecallImpact:
+        """Wpływ wycofania komponentu (`GET .../impact`, publiczna, DEC-18).
+
+        Rekurencyjna propagacja akcji serwisowej w górę drzewa komponentów.
+        """
+        text = self._require_public_batch_id(batch_id)
+        response = self._request(
+            "GET", IMPACT_PATH.format(batch_id=text), expected_status=HTTP_OK
+        )
+        return self._parse(response, RecallImpact, "200 RecallImpact")
+
+    def get_batch_history(
+        self, batch_id: str, *, limit: int | None = None, cursor: str | None = None
+    ) -> HistoryPage:
+        """Historia potwierdzonych etapów partii (`GET .../history`, publiczna).
+
+        Wpisy `IN_TRANSIT` (checkpointy transportu, DEC-18) mają `outcome=IN_TRANSIT`.
+        """
+        text = self._require_public_batch_id(batch_id)
+        response = self._request(
+            "GET",
+            self._with_query(HISTORY_PATH.format(batch_id=text), limit=limit, cursor=cursor),
+            expected_status=HTTP_OK,
+        )
+        return self._parse(response, HistoryPage, "200 HistoryPage")
+
+    def _genealogy_page(
+        self,
+        path: str,
+        batch_id: str,
+        *,
+        product_type: str | None,
+        limit: int | None,
+        cursor: str | None,
+    ) -> GenealogyPage:
+        """Wspólny odczyt stron genealogii (`components`/`used-in`)."""
+        text = self._require_public_batch_id(batch_id)
+        if product_type is not None:
+            product_type = self._require_product_type(product_type)
+        response = self._request(
+            "GET",
+            self._with_query(
+                path.format(batch_id=text),
+                limit=limit,
+                cursor=cursor,
+                productType=product_type,
+            ),
+            expected_status=HTTP_OK,
+        )
+        return self._parse(response, GenealogyPage, "200 ComponentPage")
+
+    @staticmethod
+    def _require_public_batch_id(batch_id: str) -> str:
+        """Waliduje `batchId` dla publicznego odczytu (`0x` + 64 hex)."""
+        text = batch_id.strip().lower() if isinstance(batch_id, str) else ""
+        if not re.fullmatch(HEX_32_PATTERN, text):
+            raise ValueError("batchId musi być 0x + 64 znaki hex")
+        return text
+
+    @staticmethod
+    def _with_query(path: str, **params: object) -> str:
+        """Dokleja do ścieżki niepuste parametry zapytania (paginacja, filtr)."""
+        pairs = {
+            key: value
+            for key, value in params.items()
+            if value is not None and value != ""
+        }
+        if not pairs:
+            return path
+        return f"{path}?{urlencode(pairs)}"
 
     def get_qa_candidate(self, command_id: str) -> QaCandidate:
         """Odczytuje kandydata QA (`GET /api/v1/qa/candidates/{commandId}`).

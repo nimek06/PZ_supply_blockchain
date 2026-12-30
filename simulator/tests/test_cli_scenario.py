@@ -261,3 +261,58 @@ def test_dry_run_repeat_submit_zero_is_usage_error(
         ]
     )
     assert code == EXIT_USAGE
+
+
+def test_supply_chain_dry_run_prints_tree(
+    station_files: tuple[Path, Path],
+    qa_key_file: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    key_path, cert_path = station_files
+    code = main(
+        [
+            "--supply-chain-scenario",
+            str(default_scenarios_directory() / "ebike-full-genealogy-delivery.yaml"),
+            "--dry-run",
+            "--station-key",
+            str(key_path),
+            "--certificate",
+            str(cert_path),
+            "--verifying-contract",
+            VECTOR_CONTRACT,
+            "--qa-key",
+            str(qa_key_file),
+        ]
+    )
+    out = capsys.readouterr().out
+    assert code == EXIT_OK
+    assert "6 partii" in out
+    assert "[EBIKE]" in out and "[BATTERY]" in out
+    assert "INTER_FACTORY_TRANSFER" in out
+    assert "SHOP_DELIVERY delivered=True" in out
+
+
+def test_supply_chain_dry_run_without_qa_key_is_usage_error(
+    station_files: tuple[Path, Path],
+) -> None:
+    key_path, cert_path = station_files
+    code = main(
+        [
+            "--supply-chain-scenario",
+            str(default_scenarios_directory() / "ebike-full-genealogy-delivery.yaml"),
+            "--dry-run",
+            "--station-key",
+            str(key_path),
+            "--certificate",
+            str(cert_path),
+            "--verifying-contract",
+            VECTOR_CONTRACT,
+        ]
+    )
+    assert code == EXIT_USAGE
+
+
+def test_recall_mode_requires_operator_key() -> None:
+    # Bez --backend-url i --operator-key tryb recall to błąd użycia (bez sieci).
+    code = main(["--recall-batch", "B-2026-0002"])
+    assert code == EXIT_USAGE

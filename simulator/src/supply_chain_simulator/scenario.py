@@ -24,13 +24,19 @@ pochodzą z CLI (`--qa-key`/`--qa-key-alt`), nie z pliku scenariusza.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import Field, StringConstraints, ValidationError, model_validator
+from pydantic import (
+    Field,
+    StringConstraints,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from supply_chain_simulator.canonical import keccak256_text
-from supply_chain_simulator.models import SafeInt, StageId, StrictModel
+from supply_chain_simulator.models import Hex32, SafeInt, StageId, StrictModel
 
 BATCH_NUMBER_PATTERN = r"^B-\d{4}-\d{4}$"
 BatchNumber = Annotated[str, StringConstraints(pattern=BATCH_NUMBER_PATTERN)]
@@ -209,3 +215,188 @@ def load_scenario(path: Path | str) -> Scenario:
         return Scenario(**data)
     except ValidationError as exc:
         raise ScenarioError(f"scenariusz {source} niezgodny z modelem: {exc}") from exc
+
+
+# --- Scenariusz pełnego łańcucha (DEC-18, tydzień 8) ---------------------------
+#
+# `Scenario` opisuje jedną partię (etapy 0..4). Pełna prezentacja od śrubki do
+# sklepu to drzewo wielu partii, dlatego dokładamy osobny, nadrzędny model:
+# `SupplyChainScenario` z listą partii, symbolicznymi referencjami komponentów i
+# krokami produkcji/dostawy. Format pozostaje danymi (YAML walidowany Pydantic),
+# a stary `Scenario`/`Runner` zostaje bez zmian.
+
+#: Typy przystanków z profilu `profileDeliveryV1` (zgodne z `telemetry.CHECKPOINT_TYPES`).
+CheckpointType = Literal[
+    "FACTORY_DISPATCH",
+    "INTER_FACTORY_TRANSFER",
+    "PORT_ARRIVAL",
+    "CUSTOMS_CLEARED",
+    "WAREHOUSE_ARRIVAL",
+    "SHOP_DELIVERY",
+]
+
+
+class CheckpointSpec(StrictModel):
+    """Przystanek transportu (profil `profileDeliveryV1`, DEC-18).
+
+    `delivered=false` to checkpoint `IN_TRANSIT` (partia pozostaje otwarta);
+    `delivered=true` kończy partię na etapie 4 (`StageCompleted`, `completed=true`).
+    `lat`/`lng` są opcjonalne (tylko przystanki z współrzędnymi trafiają na mapę).
+    """
+
+    checkpointType: CheckpointType
+    location: NonEmptyText
+    countryCode: Annotated[str, StringConstraints(pattern=r"^[A-Z]{2}$")]
+    carrier: NonEmptyText
+    shipmentRef: NonEmptyText
+    delivered: bool
+    sealIntact: bool = True
+    lat: float | None = None
+    lng: float | None = None
+
+    @field_validator("lat", "lng", mode="before")
+    @classmethod
+    def _coerce_coordinate(cls, value: object) -> object:
+        """Przyjmij też liczby całkowite (np. `4` zamiast `4.0`) i odrzuć bool."""
+        if isinstance(value, bool):
+            raise ValueError("współrzędna nie może być wartością logiczną")
+        if isinstance(value, int):
+            return float(value)
+        return value
+
+    @model_validator(mode="after")
+    def _coordinates_together(self) -> CheckpointSpec:
+        if (self.lat is None) != (self.lng is None):
+            raise ValueError("lat i lng podaj razem albo wcale")
+        if self.lat is not None and not -90.0 <= self.lat <= 90.0:
+            raise ValueError("lat poza zakresem -90..90")
+        if self.lng is not None and not -180.0 <= self.lng <= 180.0:
+            raise ValueError("lng poza zakresem -180..180")
+        return self
+
+
+class SupplyChainStep(StrictModel):
+    """Krok partii w scenariuszu łańcucha: etap produkcji albo checkpoint transportu.
+
+    - `checkpoint is None` - ukończenie etapu produkcji (`stageId` 0..3) podpisem
+      `StageCompletion`; etap 2 (kontrola) może mieć `approve` (bramka QA).
+    - `checkpoint` ustawiony - raport `DeliveryReport`: `stageId=4` to przystanek
+      trasy dostawy, `stageId` 0..3 to transfer międzyfabryczny (`delivered` musi
+      być `false`, a `stageId` wskazuje najbliższy etap).
+    """
+
+    stageId: StageId
+    checkpoint: CheckpointSpec | None = None
+    forceQaFail: bool = False
+    approve: Annotated[list[ApproveAttempt], Field(min_length=1)] | None = None
+
+    @model_validator(mode="after")
+    def _validate_step(self) -> SupplyChainStep:
+        if self.checkpoint is not None:
+            if self.approve is not None:
+                raise ValueError("krok checkpointu nie używa approve")
+            if self.forceQaFail:
+                raise ValueError("krok checkpointu nie używa forceQaFail")
+            if self.checkpoint.delivered and self.stageId != 4:
+                raise ValueError(
+                    "transfer międzyfabryczny (etap 0..3) wymaga delivered=false"
+                )
+            return self
+        if self.stageId > 3:
+            raise ValueError("etap produkcji to 0..3; etap 4 wymaga checkpointu")
+        if self.approve is not None and self.stageId != 2:
+            raise ValueError("approve jest dozwolone tylko na etapie kontroli (2)")
+        return self
+
+
+class RecallSpec(StrictModel):
+    """Akcja serwisowa (Instant Recall) ogłaszana po krokach partii (DEC-18).
+
+    Uzasadnienie adresujemy hashem (`reasonHash`) i dokumentem w IPFS (`reasonCid`),
+    tak jak `POST /api/v1/batches/{batchId}/recall`.
+    """
+
+    reasonHash: Hex32
+    reasonCid: NonEmptyText
+
+
+class SupplyChainBatch(StrictModel):
+    """Jedna partia drzewa: metadane, komponenty i kroki produkcji/dostawy.
+
+    `key` to symboliczna referencja w obrębie scenariusza (np. `SCREWS`); inne
+    partie wskazują ją w `components`/`link`. `components` to komponenty początkowe
+    (przekazane w `POST /batches`), `link` - dopięte przyrostowo
+    (`POST .../components`). Numer partii `B-RRRR-NNNN` nadaje backend przy
+    tworzeniu; runner wiąże go z `key` po odpowiedzi.
+    """
+
+    key: Annotated[str, StringConstraints(pattern=r"^[A-Z][A-Z0-9_-]{0,31}$")]
+    productType: Annotated[str, StringConstraints(pattern=r"^[A-Z0-9_-]{2,32}$")]
+    components: list[str] = Field(default_factory=list)
+    link: list[str] = Field(default_factory=list)
+    dppMetadata: dict[str, Any] | None = None
+    steps: Annotated[list[SupplyChainStep], Field(min_length=1)]
+    recall: RecallSpec | None = None
+
+    @model_validator(mode="after")
+    def _no_self_reference(self) -> SupplyChainBatch:
+        if self.key in (*self.components, *self.link):
+            raise ValueError(f"partia {self.key} nie może być swoim komponentem")
+        return self
+
+
+class SupplyChainScenario(StrictModel):
+    """Scenariusz pełnego łańcucha: drzewo partii od części do produktu końcowego.
+
+    Partie muszą być zdefiniowane w kolejności topologicznej (komponent przed
+    produktem nadrzędnym); referencje `components`/`link` wskazują wcześniejsze
+    `key`. Numer partii nadaje backend, więc scenariusz nie zawiera numerów.
+    """
+
+    scenarioVersion: Literal[1]
+    name: NonEmptyText
+    description: str | None = None
+    station: StationReference
+    seed: SafeInt
+    batches: Annotated[list[SupplyChainBatch], Field(min_length=1)]
+
+    @model_validator(mode="after")
+    def _validate_tree(self) -> SupplyChainScenario:
+        keys = [batch.key for batch in self.batches]
+        if len(set(keys)) != len(keys):
+            raise ValueError("klucze partii muszą być unikalne")
+        known: set[str] = set()
+        for batch in self.batches:
+            for ref in (*batch.components, *batch.link):
+                if ref not in known:
+                    raise ValueError(
+                        f"partia {batch.key}: nieznany albo późniejszy komponent "
+                        f"{ref!r} (komponenty definiuj wcześniej)"
+                    )
+            known.add(batch.key)
+        return self
+
+    def batch_by_key(self, key: str) -> SupplyChainBatch:
+        """Zwraca partię o danym `key` (błąd, gdy brak)."""
+        for batch in self.batches:
+            if batch.key == key:
+                return batch
+        raise ScenarioError(f"brak partii o kluczu {key!r} w scenariuszu")
+
+
+def load_supply_chain_scenario(path: Path | str) -> SupplyChainScenario:
+    """Wczytuje i waliduje scenariusz łańcucha (DEC-18) z pliku YAML."""
+    source = Path(path)
+    if not source.is_file():
+        raise ScenarioError(f"brak pliku scenariusza łańcucha: {source}")
+    try:
+        data = yaml.safe_load(source.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ScenarioError(f"niepoprawny YAML w {source}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ScenarioError("scenariusz łańcucha musi być mapowaniem YAML")
+    try:
+        return SupplyChainScenario(**data)
+    except ValidationError as exc:
+        raise ScenarioError(f"scenariusz {source} niezgodny z modelem: {exc}") from exc
+
